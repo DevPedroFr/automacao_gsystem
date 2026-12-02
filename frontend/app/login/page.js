@@ -8,6 +8,7 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectPath = searchParams.get('redirect') || '/';
+  const passwordChanged = searchParams.get('passwordChanged') === '1';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -45,6 +46,12 @@ function LoginForm() {
     <div className="relative rounded-3xl border border-white/[0.09] bg-[#0b1421]/85 p-6 shadow-[0_28px_90px_rgba(0,0,0,0.45),0_0_40px_rgba(34,211,238,0.045)] backdrop-blur-2xl sm:p-8">
       <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-cyan-200/30 to-transparent" />
       <form onSubmit={handleSubmit} className="space-y-5">
+        {passwordChanged && (
+          <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3.5 text-xs text-emerald-300">
+            <ShieldCheck size={16} className="shrink-0" />
+            <span>Senha atualizada. Entre com sua nova senha.</span>
+          </div>
+        )}
         {errorMessage && (
           <div className="flex items-center gap-2.5 p-3.5 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-400 text-xs animate-fade-in">
             <AlertCircle size={16} className="shrink-0" />

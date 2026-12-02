@@ -37,6 +37,7 @@ export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -50,14 +51,17 @@ export default function Sidebar() {
           router.replace('/change-password');
         }
       })
-      .catch((err) => console.error('Erro ao carregar nível de acesso:', err));
+      .catch((err) => console.error('Erro ao carregar nível de acesso:', err))
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
 
     return () => {
       active = false;
     };
   }, [pathname, router]);
 
-  if (pathname === '/login') return null;
+  if (pathname === '/login' || authLoading || user?.must_change_password) return null;
 
   const visibleNavItems = navItems.filter(
     (item) => {
