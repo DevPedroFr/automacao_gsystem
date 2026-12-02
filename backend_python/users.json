@@ -1,0 +1,17 @@
+[
+  {
+    "username": "G-System",
+    "password_hash": "scrypt$16384$8$1$13804756198bb880aec0332570c4498b$f70feb1633757bc6438f9631f5c749a8d0152678468bd47e3aeb2eb7e5290f0c66be0370b6f001963361985f32ebc6d32e1ffa1f5a11f7eccf5f40216159ebf2",
+    "access_level": "g_system"
+  },
+  {
+    "username": "SpyCar",
+    "password_hash": "scrypt$16384$8$1$55ef4218d437879bf8061be8f2e40bf9$5d943a4cbc09f16cf64b1b313eeb2805938000a19e39e9398e0d943d65e89a05d2d2f249e6981533dac495166df0caaf7cd9c8c41931cd3b0012b0bb181b0d4d",
+    "access_level": "spy_car"
+  },
+  {
+    "username": "Diretoria",
+    "password_hash": "scrypt$16384$8$1$c7ecb0992d6262bf399ef9eb9406d67c$df8cb22b8645f7964fc1e69a915e782a26647668408e241fc39f1221a05f0dac44961709cdcfc4143e80befe27e583a6708476e8506abb3ac7ceabe47c58f0d1",
+    "access_level": "diretoria"
+  }
+]
