@@ -206,7 +206,7 @@ export default function SettingsPage() {
               <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-semibold text-xs px-2.5 py-0.5 rounded-full font-mono">GET</span>
               <span className="font-mono text-sm font-semibold text-gray-200">/api/campaigns/:id</span>
             </div>
-            <p className="text-xs text-gray-400 mt-1.5">Retorna os dados da campanha, incluindo o <code className="bg-gray-800 border border-gray-700/60 px-1.5 py-0.5 rounded text-cyan-300">status</code> ("processing", "completed", "failed").</p>
+            <p className="text-xs text-gray-400 mt-1.5">Retorna os dados da campanha, incluindo o <code className="bg-gray-800 border border-gray-700/60 px-1.5 py-0.5 rounded text-cyan-300">status</code> (&quot;processing&quot;, &quot;completed&quot;, &quot;failed&quot;).</p>
           </div>
 
           {/* Endpoint 3 */}

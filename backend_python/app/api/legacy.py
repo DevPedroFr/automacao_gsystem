@@ -7,6 +7,10 @@ from typing import List
 
 from app.core.auth import get_current_user
 from app.core.config import settings
+from app.core.exceptions import (
+    GooglePlacesQuotaExceededException,
+    GooglePlacesQuotaUnavailableException,
+)
 from app.models.lead import LeadResult, LeadSearchParams
 from app.models.triage import FullTriageReport
 from app.models.diagnosis import DiagnosisResult, StitchPromptResult
@@ -32,10 +36,12 @@ _legacy = APIRouter(
 async def search_leads_route(
     keyword: str = Query(...),
     location: str = Query(...),
-    max_results: int = Query(20, ge=1, le=60),
+    max_results: int = Query(30, ge=1, le=30),
 ):
     try:
         return await _lead_service.find_leads(keyword=keyword, location=location, max_results=max_results)
+    except (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException) as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

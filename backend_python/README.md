@@ -67,6 +67,18 @@ Copie `.env.example` para `.env` e adicione suas chaves de API:
 cp .env.example .env
 ```
 
+A busca de leads exige `GOOGLE_PLACES_API_KEY` no `.env`. O backend contabiliza cada chamada ao Google Places em um limite mensal fixo de 1.000 (mês UTC), alerta no log ao atingir 80% e bloqueia novas chamadas quando a cota acaba. O consumo e os alertas ficam disponíveis para diretoria em `GET /api/settings/google-places-usage`. Cada busca também é limitada a 30 leads.
+
+A pesquisa empresarial usa uma única chamada por empresa, sempre com `claude-haiku-5-5`, esforço alto e `max_tokens=16000`. O roteiro busca primeiro identificar a empresa e depois prioriza encontrar o telefone direto do dono/diretor. A chamada permite até 10 buscas e 3 aberturas de página, com até 15.000 tokens de conteúdo por página. A resposta contém `empresa`, `cnpj`, `diretor`, `cargo`, `telefone_diretor`, `confianca`, `email_diretor`, `outros_telefones` e `etapas_feitas`.
+
+Além de `ANTHROPIC_API_KEY`, as capacidades Web Search e Web Fetch precisam estar habilitadas para a organização no [Claude Console, em Settings > Capabilities](https://platform.claude.com/settings/capabilities). Isso não exige configurar um agente Claude separado. Se alguma capacidade estiver desabilitada, a Anthropic rejeita a pesquisa com HTTP 400; o backend repassa a mensagem detalhada do provedor.
+
+### Contas e senhas
+
+As contas existentes continuam usando a senha atual para o primeiro acesso após esta atualização, mas serão obrigadas a definir uma senha pessoal antes de usar o restante do sistema. A nova senha precisa ter pelo menos 12 caracteres.
+
+Para provisionar o usuário `superadmin`, defina `SUPERADMIN_INITIAL_PASSWORD` no `backend_python/.env` com uma senha temporária de pelo menos 12 caracteres e reinicie o backend. A conta será criada uma única vez e também precisará trocar a senha no primeiro acesso. Depois da criação, remova essa variável do `.env`. O superadmin pode consultar nomes, níveis de acesso e status de troca, além de redefinir senhas temporárias; senhas atuais nunca são exibidas.
+
 ### 3. Rodar a API FastAPI localmente
 ```bash
 uvicorn app.api.main:app --reload --port 8000

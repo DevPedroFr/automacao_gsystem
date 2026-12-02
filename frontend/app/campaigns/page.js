@@ -190,24 +190,23 @@ export default function CampaignsPage() {
     }
   };
 
-  // Ação: Exportar Leads (CSV)
-  const handleExportCSV = async (campaignId, niche, e) => {
+  // Ação: Exportar leads em Excel
+  const handleExportExcel = async (campaignId, niche, e) => {
     if (e) e.stopPropagation();
     try {
       setActionLoading((prev) => ({ ...prev, [campaignId]: 'exporting' }));
       const csvData = await fetchApi(`/campaigns/${campaignId}/leads/export`);
-      const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(csvData);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `leads_${niche || 'campanha'}_${campaignId}.csv`;
+      link.download = `leads_${niche || 'campanha'}_${campaignId}.xlsx`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error('Erro ao exportar CSV:', err);
-      alert('Não foi possível exportar os leads.');
+      console.error('Erro ao exportar Excel:', err);
+      alert('Não foi possível exportar a planilha.');
     } finally {
       setActionLoading((prev) => ({ ...prev, [campaignId]: null }));
     }
@@ -600,12 +599,12 @@ export default function CampaignsPage() {
                       <ExternalLink size={12} className="text-gray-400" />
                     </button>
 
-                    {/* Botão Exportar CSV */}
+                    {/* Botão Exportar Excel */}
                     <button
-                      onClick={(e) => handleExportCSV(camp.id, camp.niche, e)}
+                      onClick={(e) => handleExportExcel(camp.id, camp.niche, e)}
                       disabled={actLoading === 'exporting'}
                       className="p-2 bg-gray-800/80 hover:bg-gray-700 text-gray-400 hover:text-white border border-gray-700/80 rounded-xl text-xs transition-all"
-                      title="Exportar Leads (CSV)"
+                      title="Exportar leads em Excel"
                     >
                       <Download size={14} />
                     </button>
@@ -697,9 +696,9 @@ export default function CampaignsPage() {
                           </button>
 
                           <button
-                            onClick={(e) => handleExportCSV(camp.id, camp.niche, e)}
+                            onClick={(e) => handleExportExcel(camp.id, camp.niche, e)}
                             className="p-1.5 bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white border border-gray-700 rounded-lg text-xs"
-                            title="Exportar CSV"
+                            title="Exportar Excel"
                           >
                             <Download size={14} />
                           </button>

@@ -7,8 +7,23 @@ function hasSessionToken(request) {
   return typeof token === 'string' && token.split('.').length === 3;
 }
 
+function mustChangePassword(request) {
+  const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
+  if (!token || token.split('.').length !== 3) return false;
+
+  try {
+    const encodedPayload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(encodedPayload.padEnd(Math.ceil(encodedPayload.length / 4) * 4, '=')));
+    return payload.must_change_password === true;
+  } catch {
+    return false;
+  }
+}
+
 export function middleware(request) {
   const { pathname } = request.nextUrl;
+  const hasToken = hasSessionToken(request);
+  const passwordChangeRequired = mustChangePassword(request);
 
   // 1. Rotas públicas liberadas sem autenticação (para clientes visualizarem sites gerados)
   if (
@@ -23,7 +38,10 @@ export function middleware(request) {
   ) {
     // Se já estiver logado e tentar acessar /login, manda pro dashboard
     if (pathname === '/login') {
-      if (hasSessionToken(request)) {
+      if (hasToken) {
+        if (passwordChangeRequired) {
+          return NextResponse.redirect(new URL('/change-password', request.url));
+        }
         return NextResponse.redirect(new URL('/', request.url));
       }
     }
@@ -31,7 +49,7 @@ export function middleware(request) {
   }
 
   // 2. Verificar se o usuário possui cookie de sessão válido
-  if (!hasSessionToken(request)) {
+  if (!hasToken) {
     // Se for chamada de API interna, responde 401
     if (pathname.startsWith('/api')) {
       return NextResponse.json(
@@ -44,6 +62,21 @@ export function middleware(request) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
+  }
+
+  if (
+    passwordChangeRequired
+    && pathname !== '/change-password'
+    && pathname !== '/api/auth'
+    && !(pathname === '/api/backend/auth/change-password' && request.method === 'POST')
+  ) {
+    if (pathname.startsWith('/api')) {
+      return NextResponse.json(
+        { error: 'password_change_required', message: 'Altere sua senha antes de continuar.' },
+        { status: 403 },
+      );
+    }
+    return NextResponse.redirect(new URL('/change-password', request.url));
   }
 
   return NextResponse.next();

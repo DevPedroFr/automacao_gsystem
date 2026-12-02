@@ -35,7 +35,7 @@ class ApifyIntegration(BaseHTTPClient, LeadSearchProvider):
         payload = {
             "searchStringsArray": [params.keyword],
             "locationQuery": params.location,
-            "maxCrawledPlacesPerSearch": min(params.max_results, 15),
+            "maxCrawledPlacesPerSearch": params.max_results,
             "language": "en",
         }
         
@@ -119,8 +119,7 @@ class ApifyIntegration(BaseHTTPClient, LeadSearchProvider):
                     reviews_count = 0
                     
                 image_urls_list = item.get("imageUrls") or []
-                if not image_url and image_urls_list:
-                    image_url = image_urls_list[0]
+                image_url = image_urls_list[0] if image_urls_list else item.get("imageUrl")
                     
                 results.append(
                     LeadResult(

@@ -20,6 +20,6 @@ class LeadService:
         else:
             self.provider = GooglePlacesIntegration()
 
-    async def find_leads(self, keyword: str, location: str, max_results: int = 20) -> List[LeadResult]:
+    async def find_leads(self, keyword: str, location: str, max_results: int = 30) -> List[LeadResult]:
         params = LeadSearchParams(keyword=keyword, location=location, max_results=max_results)
         return await self.provider.search_leads(params)

@@ -1,8 +1,11 @@
 import asyncio
+import io
 import unittest
 from types import SimpleNamespace
 
-from app.api.leads import _campaign_lead_to_dict, export_leads_csv
+from openpyxl import load_workbook
+
+from app.api.leads import _campaign_lead_to_dict, export_leads_excel
 from app.core.auth import AuthenticatedUser
 from app.db.models import Campaign, Lead
 from app.workers.campaign_worker import _process_single_lead
@@ -33,7 +36,7 @@ class FakeSession:
             return FakeQuery([
                 SimpleNamespace(
                     name="Clínica Exemplo",
-                    address="Rua Central, 100, Campinas, SP",
+                    address='Rua Central, 100; "Centro", Campinas, SP',
                     google_rating=4.7,
                     phone="(19) 99999-0000",
                 )
@@ -63,7 +66,7 @@ class CampaignWorkerTests(unittest.TestCase):
         self.assertIsNone(lead.website)
         self.assertEqual(lead.source_provider, "google_places")
 
-    def test_campaign_lead_response_exposes_only_list_fields(self):
+    def test_campaign_lead_response_includes_public_phone_for_research_display(self):
         lead = SimpleNamespace(
             id="lead-id",
             name="Clínica Exemplo",
@@ -78,23 +81,42 @@ class CampaignWorkerTests(unittest.TestCase):
 
         self.assertEqual(
             set(result),
-            {"id", "name", "address", "city", "google_rating", "in_crm"},
+            {"id", "name", "phone", "address", "city", "google_rating", "in_crm"},
         )
-        self.assertNotIn("phone", result)
+        self.assertEqual(result["phone"], "(19) 99999-0000")
 
-    def test_campaign_csv_contains_only_requested_columns(self):
-        response = export_leads_csv("campaign-id", FakeSession(), self.user)
+    def test_campaign_excel_is_formatted_and_contains_only_requested_columns(self):
+        response = export_leads_excel("campaign-id", FakeSession(), self.user)
 
         async def read_response():
             chunks = [chunk async for chunk in response.body_iterator]
-            return "".join(chunk.decode() if isinstance(chunk, bytes) else chunk for chunk in chunks).lstrip("\ufeff")
+            return b"".join(chunk for chunk in chunks if isinstance(chunk, bytes))
 
-        csv_content = asyncio.run(read_response())
+        workbook_bytes = asyncio.run(read_response())
+        workbook = load_workbook(io.BytesIO(workbook_bytes))
+        worksheet = workbook.active
 
-        self.assertEqual(csv_content.splitlines()[0], "Nome,Endereço,Avaliação Google")
-        self.assertIn("Clínica Exemplo", csv_content)
-        self.assertNotIn("Telefone", csv_content)
-        self.assertNotIn("(19) 99999-0000", csv_content)
+        self.assertEqual(
+            response.media_type,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        self.assertEqual(
+            response.headers["content-disposition"],
+            "attachment; filename=leads_campaign-id.xlsx",
+        )
+        self.assertEqual(
+            [cell.value for cell in worksheet[1]],
+            ["Nome", "Endereço", "Avaliação Google"],
+        )
+        self.assertTrue(all(cell.font.bold for cell in worksheet[1]))
+        self.assertEqual(worksheet["A2"].value, "Clínica Exemplo")
+        self.assertEqual(worksheet["B2"].value, 'Rua Central, 100; "Centro", Campinas, SP')
+        self.assertEqual(worksheet["C2"].value, 4.7)
+        self.assertEqual(worksheet.column_dimensions["B"].width, 70)
+        self.assertTrue(worksheet["B2"].alignment.wrap_text)
+        self.assertEqual(worksheet.freeze_panes, "A2")
+        self.assertEqual(worksheet.auto_filter.ref, "A1:C2")
+        self.assertNotIn("Telefone", [cell.value for cell in worksheet[1]])
 
 
 if __name__ == "__main__":

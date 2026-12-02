@@ -14,6 +14,7 @@ try:
         DEBUG: bool = True
         PORT: int = 8000
         AUTH_SECRET: Optional[str] = None
+        SUPERADMIN_INITIAL_PASSWORD: Optional[str] = None
 
         DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/automacao_gp"
         REDIS_URL: str = "redis://localhost:6379/0"
@@ -57,6 +58,7 @@ except ImportError:
         DEBUG: bool = os.getenv("DEBUG", "True").lower() == "true"
         PORT: int = int(os.getenv("PORT", "8000"))
         AUTH_SECRET: Optional[str] = os.getenv("AUTH_SECRET")
+        SUPERADMIN_INITIAL_PASSWORD: Optional[str] = os.getenv("SUPERADMIN_INITIAL_PASSWORD")
 
         DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/automacao_gp")
         REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")

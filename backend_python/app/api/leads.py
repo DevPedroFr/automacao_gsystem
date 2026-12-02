@@ -5,11 +5,14 @@ Porta fiel das rotas do backend Node.js (routes/leads.js) com exportação CSV.
 import io
 import json
 import logging
+import math
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -25,6 +28,27 @@ from app.integrations.company_research import CompanyResearchError, CompanyResea
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Leads"])
 COMPANY_RESEARCH_CACHE_TTL = timedelta(hours=24)
+
+
+def _is_incomplete_company_research(data: dict) -> bool:
+    expected_fields = {
+        "empresa", "cnpj", "diretor", "cargo", "telefone_diretor", "confianca",
+        "email_diretor", "outros_telefones", "etapas_feitas",
+    }
+    if not isinstance(data, dict) or not expected_fields.issubset(data):
+        return True
+
+    direct_phone = data.get("telefone_diretor")
+    steps = data.get("etapas_feitas")
+    return (
+        not isinstance(direct_phone, dict)
+        or not {"numero", "evidencia", "fonte"}.issubset(direct_phone)
+        or data.get("confianca") not in {"alta", "media", "baixa"}
+        or not isinstance(data.get("outros_telefones"), list)
+        or not isinstance(steps, list)
+        or not {"A1", "B1"}.issubset(steps)
+    )
+
 
 ALLOWED_SORT_FIELDS = {
     "dms", "cos", "google_rating", "name", "priority",
@@ -85,6 +109,7 @@ def _campaign_lead_to_dict(lead: Lead) -> dict:
     return {
         "id": lead.id,
         "name": lead.name,
+        "phone": lead.phone,
         "address": lead.address,
         "city": lead.city,
         "google_rating": lead.google_rating,
@@ -313,7 +338,7 @@ def get_lead(
     return {"data": data}
 
 
-@router.post("/api/leads/{lead_id}/research", summary="Busca dados públicos de uma empresa com Gemini")
+@router.post("/api/leads/{lead_id}/research", summary="Busca dados públicos de uma empresa com Claude")
 async def research_lead(
     lead_id: str,
     db: Session = Depends(get_db),
@@ -327,49 +352,51 @@ async def research_lead(
         cache_age = now - lead.company_research_updated_at
         if cache_age < COMPANY_RESEARCH_CACHE_TTL:
             try:
-                return {"data": json.loads(lead.company_research_data)}
+                cached_data = json.loads(lead.company_research_data)
             except json.JSONDecodeError as err:
                 logger.error("Cache de pesquisa inválido para o lead %s", lead.id)
                 raise HTTPException(
                     status_code=500,
                     detail={"error": "invalid_cache", "message": "Os dados de pesquisa armazenados estão inválidos."},
                 ) from err
+            if not _is_incomplete_company_research(cached_data):
+                return cached_data
+            logger.info("Cache de pesquisa incompleto; processando a nova solicitação explícita do lead %s", lead.id)
 
-    if not settings.GEMINI_API_KEY:
+    if not settings.ANTHROPIC_API_KEY:
         raise HTTPException(
             status_code=503,
-            detail={"error": "configuration_error", "message": "GEMINI_API_KEY não está configurada."},
+            detail={"error": "configuration_error", "message": "ANTHROPIC_API_KEY não está configurada."},
         )
 
     try:
         result = await run_in_threadpool(
-            CompanyResearchIntegration(settings.GEMINI_API_KEY).search_company,
+            CompanyResearchIntegration(settings.ANTHROPIC_API_KEY).search_company,
             lead.name,
             lead.address or lead.city or "",
         )
     except CompanyResearchError as err:
-        logger.error("Pesquisa Gemini falhou para o lead %s: %s", lead.id, err)
+        logger.error("Pesquisa Claude falhou para o lead %s: %s", lead.id, err)
         raise HTTPException(
             status_code=err.status_code,
             detail={"error": "research_failed", "message": str(err)},
-            headers={"Retry-After": str(err.retry_after_seconds)} if err.retry_after_seconds else None,
         ) from err
 
     lead.company_research_data = json.dumps(result, ensure_ascii=False)
     lead.company_research_updated_at = now
     db.commit()
 
-    return {"data": result}
+    return result
 
 
 
-@router.get("/api/campaigns/{campaign_id}/leads/export", summary="Exporta leads em CSV")
-def export_leads_csv(
+@router.get("/api/campaigns/{campaign_id}/leads/export", summary="Exporta leads em Excel")
+def export_leads_excel(
     campaign_id: str,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
 ):
-    """GET /api/campaigns/:campaignId/leads/export — Gera arquivo CSV dos leads."""
+    """GET /api/campaigns/:campaignId/leads/export — Gera arquivo Excel dos leads."""
     get_accessible_campaign(db, campaign_id, user)
 
     leads = (
@@ -382,25 +409,51 @@ def export_leads_csv(
         .all()
     )
 
-    headers = ["Nome", "Endereço", "Avaliação Google"]
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Leads"
+    worksheet.append(["Nome", "Endereço", "Avaliação Google"])
 
-    def _q(val):
-        return f'"{str(val or "").replace(chr(34), chr(34)+chr(34))}"'
+    header_fill = PatternFill(fill_type="solid", fgColor="16324F")
+    header_font = Font(bold=True, color="FFFFFF", size=12)
+    header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for cell in worksheet[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = header_alignment
 
-    rows = []
     for lead in leads:
-        rows.append([
-            _q(lead.name), _q(lead.address), lead.google_rating if lead.google_rating is not None else "",
+        worksheet.append([
+            lead.name or "",
+            lead.address or "",
+            lead.google_rating if lead.google_rating is not None else "",
         ])
 
-    # BOM UTF-8 para compatibilidade com Excel
-    csv_lines = [",".join(headers)] + [",".join(str(v) for v in row) for row in rows]
-    csv_content = "\ufeff" + "\n".join(csv_lines)
+    column_widths = {"A": 40, "B": 70, "C": 20}
+    for column, width in column_widths.items():
+        worksheet.column_dimensions[column].width = width
+
+    for row in worksheet.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+        name_lines = math.ceil(len(str(row[0].value or "")) / column_widths["A"])
+        address_lines = math.ceil(len(str(row[1].value or "")) / column_widths["B"])
+        row_height = min(max(name_lines, address_lines, 1) * 18, 409)
+        worksheet.row_dimensions[row[0].row].height = row_height
+        row[2].number_format = "0.0"
+
+    worksheet.freeze_panes = "A2"
+    worksheet.auto_filter.ref = worksheet.dimensions
+    worksheet.sheet_view.showGridLines = False
+
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
 
     return StreamingResponse(
-        io.StringIO(csv_content),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f"attachment; filename=leads_{campaign_id}.csv"},
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename=leads_{campaign_id}.xlsx"},
     )
 
 

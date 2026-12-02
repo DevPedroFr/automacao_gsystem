@@ -82,6 +82,12 @@ GOOGLE_STITCH_API_KEY=
 GOOGLE_STITCH_BASE_URL=https://stitch.googleapis.com/v1
 ```
 
+As contas existentes deverão trocar a senha no primeiro acesso após a atualização (use a senha atual para entrar; a nova deve ter no mínimo 12 caracteres). Para criar o usuário `superadmin`, adicione `SUPERADMIN_INITIAL_PASSWORD` ao `backend_python/.env` com uma senha temporária de pelo menos 12 caracteres e reinicie o backend. A conta é criada uma única vez e também será obrigada a trocar a senha; remova a variável do `.env` depois. O superadmin consulta contas e redefine senhas temporárias, mas não consegue visualizar senhas atuais.
+
+`ANTHROPIC_API_KEY` também habilita a pesquisa comercial, executada após solicitação explícita e com cache de 24 horas. Cada chamada pesquisa uma empresa usando sempre `claude-haiku-5-5`, esforço alto e até 16.000 tokens de saída. O roteiro prioriza o telefone direto do dono/diretor e permite até 10 buscas web e 3 aberturas de página (até 15.000 tokens por página). A resposta inclui empresa, CNPJ, diretor/cargo, telefone direto com evidência e fonte, confiança, e-mail, outros telefones e etapas executadas.
+
+Web Search e Web Fetch precisam estar habilitados para a organização em [Claude Console > Settings > Capabilities](https://platform.claude.com/settings/capabilities); não é necessário configurar um agente separado. Se alguma estiver desabilitada, a Anthropic retorna HTTP 400 e o backend exibe a mensagem detalhada do provedor.
+
 Inicie o backend:
 
 ```bash

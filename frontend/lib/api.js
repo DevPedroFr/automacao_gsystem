@@ -16,8 +16,11 @@ export async function fetchApi(endpoint, options = {}) {
     throw new Error(error.message || error.detail?.message || 'Erro na requisição');
   }
   const ct = res.headers.get('content-type');
-  if (ct && ct.includes('text/csv')) {
-    return res.text();
+  if (
+    ct?.includes('text/csv')
+    || ct?.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  ) {
+    return res.blob();
   }
   return res.json();
 }

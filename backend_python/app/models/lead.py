@@ -5,7 +5,7 @@ from typing import Optional, List
 class LeadSearchParams(BaseModel):
     keyword: str = Field(..., description="Search keyword e.g. 'Clínica Odontológica'")
     location: str = Field(..., description="Location/City e.g. 'São Paulo, SP'")
-    max_results: int = Field(default=20, ge=1, le=60)
+    max_results: int = Field(default=30, ge=1, le=30)
 
 
 class LeadResult(BaseModel):

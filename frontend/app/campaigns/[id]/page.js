@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import LeadTable from '@/components/leads/LeadTable';
+import CompanyResearchDetails from '@/components/leads/CompanyResearchDetails';
 import { STATUS_CONFIG } from '@/lib/constants';
 import { CircleStop, Play, RotateCw, ChevronLeft } from 'lucide-react';
 
@@ -114,21 +115,20 @@ export default function CampaignDetailPage() {
     }
   };
 
-  const handleExportCSV = async () => {
+  const handleExportExcel = async () => {
     try {
       setExporting(true);
       const csvData = await fetchApi(`/campaigns/${campaignId}/leads/export`);
-      const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(csvData);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `leads_${campaign?.niche || 'campanha'}_${campaignId}.csv`;
+      link.download = `leads_${campaign?.niche || 'campanha'}_${campaignId}.xlsx`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error('Erro ao exportar:', err);
+      console.error('Erro ao exportar Excel:', err);
     } finally {
       setExporting(false);
     }
@@ -270,8 +270,8 @@ export default function CampaignDetailPage() {
               <span>{activating ? 'Ativando...' : '⚡ Ativar / Reexecutar Radar'}</span>
             </button>
           )}
-          <Button variant="secondary" onClick={handleExportCSV} loading={exporting} disabled={!leads.length}>
-            📥 Exportar CSV
+          <Button variant="secondary" onClick={handleExportExcel} loading={exporting} disabled={!leads.length}>
+            📥 Exportar Excel
           </Button>
         </div>
       </div>
@@ -348,42 +348,7 @@ export default function CampaignDetailPage() {
                   {research.error ? (
                     <p className="text-sm text-rose-400">{research.error}</p>
                   ) : (
-                    <>
-                      <dl className="grid gap-3 sm:grid-cols-2">
-                        {[
-                          ['Responsável', research.data.responsible_name],
-                          ['Cargo', research.data.responsible_role],
-                          ['Telefone comercial público', research.data.public_business_phone],
-                          ['Abertura da empresa', research.data.opening_date],
-                        ].map(([label, value]) => (
-                          <div key={label} className="rounded-xl border border-gray-700/50 bg-gray-950/40 p-3">
-                            <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</dt>
-                            <dd className="mt-2 text-sm text-gray-100">{value || 'Não encontrado em fonte pública'}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                      <div>
-                        <h4 className="text-sm font-semibold text-gray-200">Fontes</h4>
-                        {research.data.sources?.length ? (
-                          <ul className="mt-2 space-y-1">
-                            {research.data.sources.map((source, index) => (
-                              <li key={source.url || `${lead.id}-source-${index}`}>
-                                <a
-                                  href={source.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-sm text-cyan-400 hover:text-cyan-300"
-                                >
-                                  {source.title || source.url}
-                                </a>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="mt-1 text-xs text-gray-500">Nenhuma fonte foi citada para esta pesquisa.</p>
-                        )}
-                      </div>
-                    </>
+                    <CompanyResearchDetails research={research.data} leadPhone={lead.phone} />
                   )}
                 </section>
               );

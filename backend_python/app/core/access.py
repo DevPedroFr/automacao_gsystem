@@ -40,8 +40,16 @@ def get_accessible_lead(db: Session, lead_id: str, user: AuthenticatedUser) -> L
 
 
 def require_directoria(user: AuthenticatedUser = Depends(get_current_user)):
-    if user.access_level != "diretoria":
+    if user.access_level not in {"diretoria", "superadmin"}:
         raise HTTPException(
             status_code=403,
             detail={"error": "forbidden", "message": "Apenas a Diretoria pode acessar esta configuração."},
+        )
+
+
+def require_superadmin(user: AuthenticatedUser = Depends(get_current_user)):
+    if user.access_level != "superadmin":
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "forbidden", "message": "Apenas o superadmin pode gerenciar usuários."},
         )

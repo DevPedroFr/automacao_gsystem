@@ -24,6 +24,7 @@ from app.api.auth import router as auth_router
 from app.core.access import require_directoria
 from app.api.settings import router as settings_router
 from app.api.diagnostics import router as diagnostics_router
+from app.core.auth import UserStoreError, ensure_superadmin
 
 # ── App ───────────────────────────────────────────────────────────────────────
 
@@ -51,6 +52,14 @@ app.add_middleware(
 @app.on_event("startup")
 def on_startup():
     init_db()
+    try:
+        if not ensure_superadmin():
+            logging.error(
+                "Superadmin ainda não provisionado. Configure SUPERADMIN_INITIAL_PASSWORD no .env do backend."
+            )
+    except UserStoreError:
+        logging.exception("Não foi possível provisionar a conta superadmin.")
+        raise
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(legacy_router)

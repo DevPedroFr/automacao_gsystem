@@ -32,7 +32,7 @@ function LoginForm() {
         throw new Error(data.message || 'Credenciais inválidas');
       }
 
-      router.push(redirectPath);
+      router.push(data.user.must_change_password ? '/change-password' : redirectPath);
       router.refresh();
     } catch (err) {
       setErrorMessage(err.message || 'Falha ao autenticar');

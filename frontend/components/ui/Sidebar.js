@@ -19,12 +19,14 @@ const navItems = [
   { href: '/crm', label: 'CRM', icon: BriefcaseBusiness },
   { href: '/campaigns', label: 'Campanhas', icon: Target },
   { href: '/settings', label: 'Configurações', icon: Settings2 },
+  { href: '/admin/users', label: 'Usuários', icon: ShieldCheck },
 ];
 
 const accessLabels = {
   g_system: 'G-System',
   spy_car: 'Spy Car',
   diretoria: 'Diretoria',
+  superadmin: 'Superadmin',
 };
 
 function isActiveRoute(pathname, href) {
@@ -41,19 +43,32 @@ export default function Sidebar() {
     fetch('/api/auth')
       .then((response) => response.ok ? response.json() : null)
       .then((result) => {
-        if (active) setUser(result?.user || null);
+        if (!active) return;
+        const currentUser = result?.user || null;
+        setUser(currentUser);
+        if (currentUser?.must_change_password && pathname !== '/change-password') {
+          router.replace('/change-password');
+        }
       })
       .catch((err) => console.error('Erro ao carregar nível de acesso:', err));
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [pathname, router]);
 
   if (pathname === '/login') return null;
 
   const visibleNavItems = navItems.filter(
-    (item) => item.href !== '/settings' || user?.access_level === 'diretoria',
+    (item) => {
+      if (item.href === '/settings') {
+        return ['diretoria', 'superadmin'].includes(user?.access_level);
+      }
+      if (item.href === '/admin/users') {
+        return user?.access_level === 'superadmin';
+      }
+      return true;
+    },
   );
 
   const handleLogout = async () => {

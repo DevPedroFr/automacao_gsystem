@@ -30,6 +30,29 @@ class RateLimitExceededException(IntegrationBaseException):
         )
 
 
+class GooglePlacesQuotaExceededException(RateLimitExceededException):
+    """Raised when the application's monthly Google Places request budget is exhausted."""
+
+    def __init__(self, limit: int, month: str):
+        super().__init__("Google Places API")
+        self.message = (
+            f"A cota mensal do Google Places foi atingida ({limit} requisições em {month}). "
+            "Novas chamadas estão bloqueadas até o próximo mês."
+        )
+        self.args = (self.message,)
+
+
+class GooglePlacesQuotaUnavailableException(IntegrationBaseException):
+    """Raised when the quota cannot be checked safely."""
+
+    def __init__(self):
+        super().__init__(
+            message="Não foi possível verificar a cota do Google Places; a chamada foi bloqueada por segurança.",
+            provider="Google Places API",
+            status_code=503,
+        )
+
+
 class InvalidCredentialsException(IntegrationBaseException):
     """Raised when API keys or tokens are missing or rejected."""
 

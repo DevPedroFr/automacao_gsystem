@@ -157,6 +157,13 @@ class ApiCallLog(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class GooglePlacesApiUsage(Base):
+    __tablename__ = "google_places_api_usage"
+
+    month = Column(String(7), primary_key=True)
+    request_count = Column(Integer, nullable=False, default=0)
+
+
 class Setting(Base):
     __tablename__ = "settings"
 

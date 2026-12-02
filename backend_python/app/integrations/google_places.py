@@ -1,4 +1,5 @@
-from typing import List, Optional
+import logging
+from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -18,9 +19,16 @@ except ImportError:  # pragma: no cover - optional dependency
     EC = None
 
 from app.core.config import settings
+from app.core.exceptions import (
+    GooglePlacesQuotaExceededException,
+    GooglePlacesQuotaUnavailableException,
+)
 from app.core.interfaces.lead_search import LeadSearchProvider
 from app.models.lead import LeadSearchParams, LeadResult
 from app.integrations.base import BaseHTTPClient
+from app.services.google_places_quota import reserve_google_places_request
+
+logger = logging.getLogger(__name__)
 
 
 class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
@@ -39,6 +47,17 @@ class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
         )
         self.api_key = key
 
+    async def _request(
+        self,
+        method: str,
+        endpoint: str,
+        params: Optional[Dict[str, Any]] = None,
+        json_data: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        reserve_google_places_request()
+        return await super()._request(method, endpoint, params, json_data, headers)
+
     async def search_leads(self, params: LeadSearchParams) -> List[LeadResult]:
         if self.api_key:
             headers = {
@@ -54,40 +73,71 @@ class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
                     "places.googleMapsUri,"
                     "places.rating,"
                     "places.userRatingCount,"
-                    "places.businessStatus"
+                    "places.businessStatus,"
+                    "nextPageToken"
                 ),
             }
 
-            payload = {
-                "textQuery": f"{params.keyword} em {params.location}",
-                "pageSize": min(params.max_results, 20),
-            }
-
+            results = []
+            seen_place_ids = set()
+            page_token = None
             try:
-                data = await self._request("POST", "/places:searchText", json_data=payload, headers=headers)
-                places_data = data.get("places", [])
+                while len(results) < params.max_results:
+                    payload = {
+                        "textQuery": f"{params.keyword} em {params.location}",
+                        "pageSize": min(params.max_results - len(results), 20),
+                    }
+                    if page_token:
+                        payload["pageToken"] = page_token
 
-                results = []
-                for item in places_data:
-                    display_name = item.get("displayName", {}).get("text", "Sem Nome")
-                    results.append(
-                        LeadResult(
-                            place_id=item.get("id", ""),
-                            name=display_name,
-                            formatted_address=item.get("formattedAddress"),
-                            national_phone_number=item.get("nationalPhoneNumber"),
-                            international_phone_number=item.get("internationalPhoneNumber"),
-                            website_uri=item.get("websiteUri"),
-                            google_maps_uri=item.get("googleMapsUri"),
-                            rating=item.get("rating"),
-                            user_rating_count=item.get("userRatingCount"),
-                            business_status=item.get("businessStatus"),
-                        )
+                    data = await self._request(
+                        "POST",
+                        "/places:searchText",
+                        json_data=payload,
+                        headers=headers,
                     )
+
+                    for item in data.get("places", []):
+                        place_id = item.get("id", "")
+                        if place_id and place_id in seen_place_ids:
+                            continue
+                        if place_id:
+                            seen_place_ids.add(place_id)
+
+                        display_name = item.get("displayName", {}).get("text", "Sem Nome")
+                        results.append(
+                            LeadResult(
+                                place_id=place_id,
+                                name=display_name,
+                                formatted_address=item.get("formattedAddress"),
+                                national_phone_number=item.get("nationalPhoneNumber"),
+                                international_phone_number=item.get("internationalPhoneNumber"),
+                                website_uri=item.get("websiteUri"),
+                                google_maps_uri=item.get("googleMapsUri"),
+                                rating=item.get("rating"),
+                                user_rating_count=item.get("userRatingCount"),
+                                business_status=item.get("businessStatus"),
+                            )
+                        )
+                        if len(results) >= params.max_results:
+                            break
+
+                    page_token = data.get("nextPageToken")
+                    if not page_token:
+                        break
+
                 if results:
                     return results
-            except Exception:
-                pass
+            except (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException):
+                raise
+            except Exception as error:
+                logger.warning(
+                    "Google Places falhou após retornar %s leads: %s",
+                    len(results),
+                    error,
+                )
+                if results:
+                    return results
 
         scraped_results = await self._search_with_google_scraper(params)
         if scraped_results:
@@ -248,6 +298,8 @@ class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
             data = await self._request("GET", f"/places/{place_id}", headers=headers)
             raw_photos = data.get("photos", [])[:max_photos]
             return await self._resolve_photo_media_uris(raw_photos)
+        except (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException):
+            raise
         except Exception as e:
             self.logger.warning(f"Erro ao buscar fotos por place_id '{place_id}': {e}")
             return []
@@ -296,11 +348,15 @@ class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
                     details_photos = details_data.get("photos", [])
                     if details_photos and len(details_photos) > len(raw_photos):
                         raw_photos = details_photos
+                except (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException):
+                    raise
                 except Exception as det_err:
                     self.logger.debug(f"Place Details fallback falhou para {place_id}: {det_err}")
 
             raw_photos = raw_photos[:max_photos]
             return await self._resolve_photo_media_uris(raw_photos)
+        except (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException):
+            raise
         except Exception as e:
             self.logger.warning(f"Erro ao buscar fotos por query '{query}': {e}")
             return []
@@ -326,11 +382,14 @@ class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
                 "key": self.api_key,
             }
             try:
+                reserve_google_places_request()
                 resp = await client.get(media_url, params=params)
                 if resp.status_code == 200:
                     cdn_url = resp.json().get("photoUri")
                     if cdn_url:
                         return cdn_url
+            except (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException):
+                raise
             except Exception as err:
                 self.logger.debug(f"Falha ao resolver CDN para foto {photo_name}: {err}")
             return None
@@ -340,6 +399,8 @@ class GooglePlacesIntegration(BaseHTTPClient, LeadSearchProvider):
             tasks = [_fetch_one_photo(client, p) for p in raw_photos]
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for res in results:
+                if isinstance(res, (GooglePlacesQuotaExceededException, GooglePlacesQuotaUnavailableException)):
+                    raise res
                 if isinstance(res, str) and res:
                     photo_urls.append(res)
 

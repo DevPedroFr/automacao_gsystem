@@ -5,7 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { ChevronLeft, MapPin, Star, ExternalLink } from 'lucide-react';
+import CompanyResearchDetails from '@/components/leads/CompanyResearchDetails';
+import { ChevronLeft, MapPin, Star } from 'lucide-react';
 
 const pendingResearchRequests = new Map();
 
@@ -36,7 +37,8 @@ export default function LeadDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [research, setResearch] = useState(null);
-  const [researchLoading, setResearchLoading] = useState(true);
+  const [researchLoading, setResearchLoading] = useState(false);
+  const [researchRequested, setResearchRequested] = useState(false);
   const [researchError, setResearchError] = useState('');
 
   const loadLead = useCallback(async () => {
@@ -54,6 +56,7 @@ export default function LeadDetailPage() {
 
   const loadResearch = useCallback(async () => {
     try {
+      setResearchRequested(true);
       setResearchError('');
       setResearchLoading(true);
       setResearch(await requestLeadResearch(leadId));
@@ -68,10 +71,6 @@ export default function LeadDetailPage() {
   useEffect(() => {
     loadLead();
   }, [loadLead]);
-
-  useEffect(() => {
-    loadResearch();
-  }, [loadResearch]);
 
   if (loading) {
     return (
@@ -134,7 +133,14 @@ export default function LeadDetailPage() {
             </p>
           </div>
 
-          {researchLoading ? (
+          {!researchRequested ? (
+            <div className="space-y-3">
+              <p className="text-sm text-gray-400">
+                A pesquisa externa só será iniciada quando você solicitar.
+              </p>
+              <Button onClick={loadResearch}>Pesquisar dados públicos</Button>
+            </div>
+          ) : researchLoading ? (
             <div className="flex items-center gap-3 text-sm text-gray-400">
               <span className="animate-spin w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full" />
               Pesquisando fontes públicas...
@@ -147,44 +153,7 @@ export default function LeadDetailPage() {
               </Button>
             </div>
           ) : research ? (
-            <>
-              <dl className="grid gap-4 sm:grid-cols-2">
-                {[
-                  ['Responsável', research.responsible_name],
-                  ['Cargo', research.responsible_role],
-                  ['Telefone comercial público', research.public_business_phone],
-                  ['Abertura da empresa', research.opening_date],
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-gray-700/50 bg-gray-950/40 p-4">
-                    <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</dt>
-                    <dd className="mt-2 text-sm text-gray-100">{value || 'Não encontrado em fonte pública'}</dd>
-                  </div>
-                ))}
-              </dl>
-
-              <div>
-                <h3 className="text-sm font-semibold text-gray-200">Fontes</h3>
-                {research.sources?.length ? (
-                  <ul className="mt-2 space-y-2">
-                    {research.sources.map((source) => (
-                      <li key={source.url}>
-                        <a
-                          href={source.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-sm text-cyan-400 hover:text-cyan-300"
-                        >
-                          {source.title}
-                          <ExternalLink size={13} />
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs text-gray-500 mt-1">Nenhuma fonte foi citada para esta pesquisa.</p>
-                )}
-              </div>
-            </>
+            <CompanyResearchDetails research={research} leadPhone={lead.phone} />
           ) : null}
         </div>
       </Card>

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.access import require_directoria
 from app.db.database import get_db
 from app.db.models import Setting
+from app.services.google_places_quota import get_google_places_usage
 
 logger = logging.getLogger(__name__)
 router = APIRouter(
@@ -27,6 +28,12 @@ def list_settings(db: Session = Depends(get_db)):
     rows = db.query(Setting).all()
     settings_dict = {row.key: row.value for row in rows}
     return {"data": settings_dict}
+
+
+@router.get("/google-places-usage", summary="Consulta o consumo mensal do Google Places")
+def google_places_usage(db: Session = Depends(get_db)):
+    """Retorna o consumo e os alertas da cota mensal do Google Places."""
+    return {"data": get_google_places_usage(db)}
 
 
 @router.post("", summary="Salva ou atualiza configurações")

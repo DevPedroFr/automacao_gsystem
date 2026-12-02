@@ -2,7 +2,9 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import settings
 
-ACCESS_LEVELS = {"spy_car", "g_system", "diretoria"}
+ACCESS_LEVELS = {"spy_car", "g_system", "diretoria", "superadmin"}
 TENANT_ACCESS_LEVELS = {"spy_car", "g_system"}
 TOKEN_LIFETIME_SECONDS = 12 * 60 * 60
 USERS_FILE = Path(__file__).resolve().parents[2] / "users.json"
@@ -24,6 +26,8 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 class AuthenticatedUser:
     username: str
     access_level: str
+    must_change_password: bool = False
+    auth_version: int = 0
 
 
 class UserStoreError(Exception):
@@ -31,7 +35,7 @@ class UserStoreError(Exception):
 
 
 def allowed_tenants(user: AuthenticatedUser) -> tuple[str, ...]:
-    if user.access_level == "diretoria":
+    if user.access_level in {"diretoria", "superadmin"}:
         return ("spy_car", "g_system")
     if user.access_level in TENANT_ACCESS_LEVELS:
         return (user.access_level,)
@@ -90,15 +94,20 @@ def load_users() -> list[dict]:
         username = user.get("username")
         password_hash = user.get("password_hash")
         access_level = user.get("access_level")
+        must_change_password = user.get("must_change_password", True)
+        auth_version = user.get("auth_version", 0)
         if (
             not isinstance(username, str)
             or not username.strip()
             or not isinstance(password_hash, str)
             or not isinstance(access_level, str)
             or access_level not in ACCESS_LEVELS
+            or not isinstance(must_change_password, bool)
+            or type(auth_version) is not int
+            or auth_version < 0
         ):
             raise UserStoreError(
-                "Cada usuário precisa de username, password_hash e access_level válido."
+                "Cada usuário precisa de username, password_hash e access_level válidos."
             )
         normalized_username = username.strip().casefold()
         if normalized_username in seen_usernames:
@@ -108,7 +117,68 @@ def load_users() -> list[dict]:
     return users
 
 
-def create_access_token(username: str, access_level: str, expires_in: int = TOKEN_LIFETIME_SECONDS) -> str:
+def save_users(users: list[dict]) -> None:
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=USERS_FILE.parent,
+            prefix=f"{USERS_FILE.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            json.dump(users, temporary_file, ensure_ascii=False, indent=2)
+            temporary_file.write("\n")
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        temporary_path.replace(USERS_FILE)
+    except OSError as err:
+        raise UserStoreError("Não foi possível salvar o arquivo de usuários.") from err
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
+
+
+def ensure_superadmin(initial_password: Optional[str] = None) -> bool:
+    users = load_users()
+    existing = next(
+        (user for user in users if user["username"].strip().casefold() == "superadmin"),
+        None,
+    )
+    if existing is not None:
+        if existing["access_level"] != "superadmin":
+            raise UserStoreError(
+                "O nome de usuário reservado 'superadmin' já pertence a outra função."
+            )
+        return True
+
+    password = initial_password or settings.SUPERADMIN_INITIAL_PASSWORD
+    if not password:
+        return False
+    if len(password) < 12:
+        raise UserStoreError("SUPERADMIN_INITIAL_PASSWORD precisa ter pelo menos 12 caracteres.")
+
+    users.append({
+        "username": "superadmin",
+        "password_hash": hash_password(password),
+        "access_level": "superadmin",
+        "must_change_password": True,
+        "auth_version": 0,
+    })
+    save_users(users)
+    return True
+
+
+def create_access_token(
+    username: str,
+    access_level: str,
+    expires_in: int = TOKEN_LIFETIME_SECONDS,
+    *,
+    must_change_password: bool = False,
+    auth_version: int = 0,
+) -> str:
     if not settings.AUTH_SECRET:
         raise RuntimeError("AUTH_SECRET não está configurada.")
     header = _encode_segment({"alg": "HS256", "typ": "JWT"})
@@ -116,6 +186,8 @@ def create_access_token(username: str, access_level: str, expires_in: int = TOKE
         "iss": "automacao-de-leads",
         "sub": username,
         "access_level": access_level,
+        "must_change_password": must_change_password,
+        "auth_version": auth_version,
         "exp": int(time.time()) + expires_in,
     })
     signing_input = f"{header}.{payload}"
@@ -151,7 +223,16 @@ def decode_access_token(token: str) -> AuthenticatedUser:
 
         username = payload.get("sub")
         access_level = payload.get("access_level")
-        if not isinstance(username, str) or access_level not in ACCESS_LEVELS:
+        must_change_password = payload.get("must_change_password", False)
+        auth_version = payload.get("auth_version", 0)
+        if (
+            not isinstance(username, str)
+            or not isinstance(access_level, str)
+            or access_level not in ACCESS_LEVELS
+            or not isinstance(must_change_password, bool)
+            or type(auth_version) is not int
+            or auth_version < 0
+        ):
             raise ValueError("Invalid user claims")
     except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
         raise HTTPException(
@@ -160,10 +241,15 @@ def decode_access_token(token: str) -> AuthenticatedUser:
             headers={"WWW-Authenticate": "Bearer"},
         ) from None
 
-    return AuthenticatedUser(username=username, access_level=access_level)
+    return AuthenticatedUser(
+        username=username,
+        access_level=access_level,
+        must_change_password=must_change_password,
+        auth_version=auth_version,
+    )
 
 
-def get_current_user(
+def get_authenticated_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
 ) -> AuthenticatedUser:
     if credentials is None or credentials.scheme.lower() != "bearer":
@@ -172,7 +258,53 @@ def get_current_user(
             detail={"message": "Autenticação obrigatória."},
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return decode_access_token(credentials.credentials)
+    token_user = decode_access_token(credentials.credentials)
+    try:
+        users = load_users()
+    except UserStoreError as err:
+        raise HTTPException(
+            status_code=503,
+            detail={"message": "Não foi possível validar a conta no momento."},
+        ) from err
+
+    stored_user = next(
+        (
+            entry for entry in users
+            if entry["username"].strip().casefold() == token_user.username.strip().casefold()
+        ),
+        None,
+    )
+    if (
+        stored_user is None
+        or stored_user["access_level"] != token_user.access_level
+        or stored_user.get("auth_version", 0) != token_user.auth_version
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail={"message": "Sessão inválida ou expirada."},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return AuthenticatedUser(
+        username=stored_user["username"].strip(),
+        access_level=stored_user["access_level"],
+        must_change_password=stored_user.get("must_change_password", True),
+        auth_version=stored_user.get("auth_version", 0),
+    )
+
+
+def get_current_user(
+    user: AuthenticatedUser = Depends(get_authenticated_user),
+) -> AuthenticatedUser:
+    if user.must_change_password:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "password_change_required",
+                "message": "Altere sua senha antes de continuar.",
+            },
+        )
+    return user
 
 
 def _encode_segment(value: dict) -> str:

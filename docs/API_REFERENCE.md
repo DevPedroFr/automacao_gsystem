@@ -16,11 +16,11 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 | **GET** | `/api/campaigns/:id/stats` | Estatísticas acumuladas da campanha. |
 | **GET** | `/api/campaigns/:campaignId/leads` | Lista leads da campanha com filtros e ordenação. |
 | **GET** | `/api/leads/:id` | Detalhes de um lead (incluindo diagnóstico se houver). |
-| **POST** | `/api/leads/:id/research` | Pesquisa dados públicos da empresa com Gemini e retorna fontes. |
+| **POST** | `/api/leads/:id/research` | Pesquisa dados públicos da empresa com Claude e retorna fontes. |
 | **GET** | `/api/leads` | Lista leads do CRM; aceita `tenant_id` para filtrar a empresa (Diretoria). |
 | **GET** | `/api/leads/:id/records` | Lista o histórico de registros e usuários responsáveis por um lead. |
 | **POST** | `/api/leads/:id/records` | Adiciona uma anotação ao histórico do lead. |
-| **GET** | `/api/campaigns/:campaignId/leads/export` | Exporta leads da campanha no formato CSV. |
+| **GET** | `/api/campaigns/:campaignId/leads/export` | Exporta leads da campanha em planilha Excel. |
 | **POST** | `/api/leads/:leadId/diagnostic` | Gera e salva o diagnóstico por IA para o lead. |
 | **GET** | `/api/leads/:leadId/diagnostic` | Retorna o diagnóstico gerado de um lead. |
 
@@ -76,6 +76,7 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 
 #### `POST /api/campaigns`
 * **Descrição:** Cria uma campanha no banco de dados com status inicial `processing` e dispara a rotina assíncrona do Worker em background.
+* **Quantidade de leads:** Cada busca retorna no máximo 30 resultados. O contador mensal bloqueia chamadas do Google Places ao atingir 1.000 requisições; cada página e cada consulta de detalhes/fotos também é contabilizada. O alerta começa em 80% e o consumo pode ser consultado em `GET /api/settings/google-places-usage` (acesso de diretoria).
 * **Payload (JSON Body):**
   ```json
   {
@@ -201,36 +202,44 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 * **Uso no Frontend:** Chamado pela tela de detalhe de lead (`app/leads/[id]/page.js`) para alimentar os cards de PageSpeed, Google Rating, e Core Web Vitals.
 
 #### `POST /api/leads/:id/research`
-* **Descrição:** Pesquisa nome do responsável, cargo, telefone comercial publicado e data/ano de abertura usando Gemini Interactions com Google Search.
-* **Pré-requisito:** `GEMINI_API_KEY` configurada no ambiente do backend.
-* **Privacidade:** Retorna apenas telefone comercial publicado pela própria empresa; dados pessoais não publicados são omitidos.
-* **Resposta de Sucesso (200 OK):** Campos sem confirmação pública retornam `null`; `sources` contém URLs citadas pelo Gemini.
-* **Cache e limites:** Uma pesquisa concluída é reutilizada por 24 horas. O modelo vem de `GEMINI_MODEL`; Google Search grounding pela API requer o nível pago e cotas disponíveis no projeto vinculado à chave. Respostas `429` com `Retry-After` de até 60 segundos recebem no máximo uma nova tentativa; sem prazo de retry, erros de cota não são repetidos.
+* **Descrição:** Pesquisa dados públicos para qualificação comercial com Claude, usando web search e web fetch.
+* **Pré-requisito:** `ANTHROPIC_API_KEY` configurada no backend e Web Search e Web Fetch habilitados para a organização em [Claude Console > Settings > Capabilities](https://platform.claude.com/settings/capabilities); não é necessário configurar um agente separado. O modelo é fixo em `claude-haiku-5-5`.
+* **Escopo:** Uma empresa por chamada. A pesquisa prioriza identificar telefone direto do dono/diretor usando fontes públicas; não usa busca de pessoa física, consulta de CPF ou dados vazados. Números de central são separados dos diretos.
+* **Acionamento e consumo:** A pesquisa começa após solicitação explícita na ficha do lead ou seleção de leads na campanha. Cada empresa é processada em uma chamada com esforço alto e até 16.000 tokens de saída, no máximo 10 buscas e 3 páginas abertas, com até 15.000 tokens de conteúdo por página. Resultados são reutilizados por 24 horas.
+* **Erro do provedor:** Se Web Search ou Web Fetch estiver desativado na organização, a Anthropic responde HTTP 400. O backend retorna a mensagem detalhada recebida para facilitar a correção da configuração.
+* **Resposta de Sucesso (200 OK):** O corpo contém exatamente os campos abaixo. As fontes associadas a telefones são URLs encontradas nos resultados consultados.
   ```json
   {
-    "data": {
-      "responsible_name": "Nome encontrado",
-      "responsible_role": "Diretor",
-      "public_business_phone": null,
-      "opening_date": "2012",
-      "sources": [
-        {
-          "title": "Página da empresa",
-          "url": "https://example.com/sobre"
-        }
-      ]
-    }
+    "empresa": "Empresa Exemplo",
+    "cnpj": "12.345.678/0001-90",
+    "diretor": "Ana Silva",
+    "cargo": "Sócio-Administrador",
+    "telefone_diretor": {
+      "numero": "(11) 99999-0000",
+      "evidencia": "1: cadastro MEI com telefone da titular",
+      "fonte": "https://example.com/cadastro"
+    },
+    "confianca": "alta",
+    "email_diretor": null,
+    "outros_telefones": [
+      {
+        "numero": "(11) 3000-0000",
+        "tipo": "central",
+        "fonte": "https://example.com/contato"
+      }
+    ],
+    "etapas_feitas": ["A1", "A2", "B1", "B2", "B3"]
   }
   ```
-* **Uso no Frontend:** Executado ao abrir os dados do lead pelo botão “Obter dados”.
+* **Uso no Frontend:** Iniciado pelo botão “Pesquisar dados públicos” na ficha do lead ou pela ação de coletar dados dos leads selecionados na campanha.
 
 #### `GET /api/campaigns/:campaignId/leads/export`
-* **Descrição:** Retorna os leads formatados como arquivo CSV para download direto.
+* **Descrição:** Retorna os leads em uma planilha Excel `.xlsx` para download direto, com cabeçalho destacado, colunas dimensionadas, quebra de texto, filtro e primeira linha congelada.
 * **Parâmetros:** `campaignId` (parâmetro de URL).
 * **Resposta de Sucesso (200 OK):**
-  * Cabeçalho HTTP: `Content-Type: text/csv; charset=utf-8`
-  * Corpo: Texto bruto no formato CSV separado por vírgulas e com delimitadores de string de aspas duplas.
-* **Uso no Frontend:** Acelerador de exportação acionado pelo botão "Exportar CSV" na tela da campanha.
+  * Cabeçalho HTTP: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+  * Corpo: Arquivo `.xlsx` com nome, endereço e avaliação Google de cada lead.
+* **Uso no Frontend:** Acionado pelo botão "Exportar Excel" na tela da campanha.
 
 ---
 
