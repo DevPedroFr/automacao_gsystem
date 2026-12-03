@@ -101,6 +101,9 @@ class CampaignWorkerTests(unittest.TestCase):
         return_value={
             "diretor": "Ana Silva",
             "cargo": "Sócia",
+            "confianca_nome": "alta",
+            "diretor_planilha": "Ana Silva (Sócia)",
+            "telefone_planilha": "(11) 98888-0000 [direto] / (11) 3000-0000 (central)",
             "telefone_diretor": {"numero": "(11) 98888-0000"},
             "outros_telefones": [{"numero": "(11) 3000-0000", "tipo": "central"}],
             "etapas_feitas": ["B1"],
@@ -131,29 +134,26 @@ class CampaignWorkerTests(unittest.TestCase):
             [
                 "Nome",
                 "Endereço",
-                "Telefone da empresa",
                 "Avaliação Google",
-                "Nome do responsável",
-                "Cargo",
-                "Telefone do responsável",
-                "Outros telefones",
-                "Status da pesquisa",
+                "Diretor",
+                "Telefone",
             ],
         )
         self.assertTrue(all(cell.font.bold for cell in worksheet[1]))
+        self.assertEqual(worksheet["A1"].fill.fgColor.rgb, "0016324F")
         self.assertEqual(worksheet["A2"].value, "Clínica Exemplo")
         self.assertEqual(worksheet["B2"].value, 'Rua Central, 100; "Centro", Campinas, SP')
-        self.assertEqual(worksheet["C2"].value, "(19) 99999-0000")
-        self.assertEqual(worksheet["D2"].value, 4.7)
-        self.assertEqual(worksheet["E2"].value, "Ana Silva")
-        self.assertEqual(worksheet["F2"].value, "Sócia")
-        self.assertEqual(worksheet["G2"].value, "(11) 98888-0000")
-        self.assertEqual(worksheet["H2"].value, "(11) 3000-0000 (central)")
-        self.assertEqual(worksheet["I2"].value, "Parcial: etapas não confirmadas A1")
-        self.assertEqual(worksheet.column_dimensions["B"].width, 70)
+        self.assertEqual(worksheet["C2"].value, 4.7)
+        self.assertEqual(worksheet["D2"].value, "Ana Silva (Sócia)")
+        self.assertEqual(
+            worksheet["E2"].value,
+            "(11) 98888-0000 [direto] / (11) 3000-0000 (central) / (19) 99999-0000 [Google Maps]",
+        )
+        self.assertEqual(worksheet["D2"].comment.text, "Pesquisa parcial: etapas não confirmadas A1")
+        self.assertEqual(worksheet.column_dimensions["B"].width, 52)
         self.assertTrue(worksheet["B2"].alignment.wrap_text)
         self.assertEqual(worksheet.freeze_panes, "A2")
-        self.assertEqual(worksheet.auto_filter.ref, "A1:I2")
+        self.assertEqual(worksheet.auto_filter.ref, "A1:E2")
         research_lead_mock.assert_awaited_once_with("lead-1", session, self.user)
 
     @patch("app.api.leads.asyncio.sleep", new_callable=AsyncMock)
@@ -166,8 +166,11 @@ class CampaignWorkerTests(unittest.TestCase):
         research_lead_mock.side_effect = [
             {
                 "diretor": "Ana",
-                "telefone_diretor": {},
-                "outros_telefones": [],
+                "cargo": "Diretor",
+                "telefone_diretor": {"numero": "(11) 99999-0000"},
+                "outros_telefones": [
+                    {"numero": "(11) 3000-0000", "tipo": "central"},
+                ],
                 "etapas_feitas": ["A1", "B1"],
             },
             HTTPException(
@@ -197,13 +200,13 @@ class CampaignWorkerTests(unittest.TestCase):
 
         workbook = load_workbook(io.BytesIO(asyncio.run(read_response())))
         worksheet = workbook.active
-        self.assertEqual(worksheet["E2"].value, "Ana")
-        self.assertEqual(worksheet["I2"].value, "Pesquisa concluída")
-        self.assertEqual(worksheet["A3"].value, "Empresa B")
+        self.assertEqual(worksheet["D2"].value, "Ana (Diretor)")
         self.assertEqual(
-            worksheet["I3"].value,
-            "Falha: Claude não confirmou as etapas obrigatórias A1 e B1.",
+            worksheet["E2"].value,
+            "(11) 99999-0000 / (11) 3000-0000 (central)",
         )
+        self.assertEqual(worksheet["A3"].value, "Empresa B")
+        self.assertEqual(worksheet["D3"].comment.text, "Falha na pesquisa: Claude não confirmou as etapas obrigatórias A1 e B1.")
 
 
 if __name__ == "__main__":

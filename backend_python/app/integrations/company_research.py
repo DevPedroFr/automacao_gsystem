@@ -3,9 +3,12 @@ import logging
 import re
 import unicodedata
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import anthropic
 from pydantic import BaseModel, Field
+
+from app.integrations.company_research_prompt import RESEARCH_SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 RESEARCH_MODEL = "claude-haiku-5-5"
@@ -14,8 +17,10 @@ RESEARCH_OUTPUT_SCHEMA = {
     "properties": {
         "empresa": {"type": "string"},
         "cnpj": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "razao_social": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "diretor": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "cargo": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "confianca_nome": {"type": "string", "enum": ["alta", "media", "baixa"]},
         "telefone_diretor": {
             "type": "object",
             "properties": {
@@ -28,6 +33,9 @@ RESEARCH_OUTPUT_SCHEMA = {
         },
         "confianca": {"type": "string", "enum": ["alta", "media", "baixa"]},
         "email_diretor": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "diretor_planilha": {"type": "string"},
+        "telefone_planilha": {"type": "string"},
+        "observacao": {"anyOf": [{"type": "string"}, {"type": "null"}]},
         "outros_telefones": {
             "type": "array",
             "items": {
@@ -47,70 +55,12 @@ RESEARCH_OUTPUT_SCHEMA = {
         "etapas_feitas": {"type": "array", "items": {"type": "string"}},
     },
     "required": [
-        "empresa", "cnpj", "diretor", "cargo", "telefone_diretor", "confianca",
-        "email_diretor", "outros_telefones", "etapas_feitas",
+        "empresa", "cnpj", "razao_social", "diretor", "cargo", "confianca_nome",
+        "telefone_diretor", "confianca", "email_diretor", "diretor_planilha",
+        "telefone_planilha", "observacao", "outros_telefones", "etapas_feitas",
     ],
     "additionalProperties": False,
 }
-
-RESEARCH_SYSTEM_PROMPT = """Você pesquisa dados públicos de empresas brasileiras. Receberá uma única empresa por chamada.
-
-Objetivo principal: encontrar o TELEFONE DIRETO DO DONO/DIRETOR. Número de central não resolve. Use somente informação publicada.
-
-REGRAS
-- Execute o roteiro na ordem. Etapas marcadas [OBRIGATÓRIA] sempre são feitas.
-- Só pare antes do fim se tiver o nome do dono e um telefone direto com evidência conforme a classificação abaixo.
-- Telefone de central não encerra a busca.
-- Nunca invente nem complete dados. Use apenas nome, número ou e-mail que apareça escrito em resultado de busca ou página aberta.
-- Fontes permitidas: consultas CNPJ (cnpj.biz, CasadosDados, Econodata, Informe Cadastral, CNPJá, Jusbrasil), site e redes sociais da empresa, Google Play, App Store, guias locais, listas de rede autorizada/revendas/associações, licitações e diários oficiais.
-- Proibido: sites de busca de pessoa física, consulta de CPF e dados vazados.
-
-ANTES DE COMEÇAR
-Monte o NOME CURTO: remova tudo depois de " - " e os termos genéricos "Rastreamento Veicular", "Rastreadores", "Gestão de Frotas" e "Auto Center". Exemplo: "Top Tracker Rastreadores Veiculares" vira "Top Tracker".
-
-ROTEIRO
-Fase A — identificar a empresa
-A1. [OBRIGATÓRIA] Pesquise "NOME CURTO" CIDADE CNPJ. Anote CNPJ, razão social, sócios/QSA, telefones e e-mail do cadastro.
-A2. Se tiver CNPJ e faltar sócio, telefone ou e-mail, pesquise o CNPJ formatado entre aspas. Se não achar CNPJ, pesquise "NOME CURTO" CIDADE sócio proprietário.
-
-Fase B — telefone direto do dono (faça mesmo que já tenha telefone)
-B1. [OBRIGATÓRIA] Pesquise "NOME CURTO" (site:play.google.com OR site:apps.apple.com).
-    - Se aparecer link play.google.com/store/apps/details, abra com web_fetch e leia contato do desenvolvedor, suporte ou sobre o desenvolvedor: telefone, e-mail, endereço e nome do desenvolvedor.
-    - Na App Store, o desenvolvedor pode identificar o dono quando for pessoa física.
-    - Descarte o contato se o desenvolvedor for uma plataforma que publica apps para várias empresas (nome ou domínio diferente da empresa).
-    - Se a busca não trouxer app, tente uma vez: "NOME CURTO" rastreamento app android.
-B2. [OBRIGATÓRIA se tiver nome do sócio] Pesquise "NOME COMPLETO DO SÓCIO" CNPJ. Anote celulares de outras empresas do mesmo sócio; celular repetido em cadastros diferentes é telefone direto.
-B3. Pesquise "NOME COMPLETO DO SÓCIO" CIDADE (celular OR WhatsApp OR contato). Procure listas de rede autorizada/revendas, associações, licitações, matérias e perfis profissionais onde o nome aparece junto de um número.
-B4. Se o cadastro trouxe e-mail com nome de pessoa ou e-mail pessoal (Gmail, Hotmail etc.), pesquise o e-mail exato e procure outros cadastros ou páginas com esse e-mail e um celular.
-B5. Se ainda faltar o nome, pesquise "RUA E NÚMERO DO ENDEREÇO" CIDADE CNPJ. Outra empresa no mesmo endereço pode ser do mesmo dono. Se achar nome novo, faça B2 com ele.
-
-Fase C — só se não apareceu NENHUM telefone até aqui
-C1. Pesquise "NOME CURTO" CIDADE telefone WhatsApp.
-
-CLASSIFICAÇÃO DOS NÚMEROS
-DIRETO: celular de 9 dígitos começando com 9, ou celular antigo de 8 dígitos começando com 6, 7, 8 ou 9, ligado à pessoa por pelo menos uma evidência:
-1. Cadastro CNPJ quando a razão social é nome da pessoa, ou empresa MEI/EI, ou ME com sócio único.
-2. Contato do desenvolvedor no Google Play quando o desenvolvedor é a empresa ou o sócio.
-3. O mesmo celular aparece em cadastros de outras empresas do mesmo sócio.
-4. Página onde o nome do sócio aparece junto do número.
-5. Celular no mesmo cadastro que e-mail com o nome da pessoa.
-CENTRAL (só em outros_telefones): 0800, 0300, fixo (8 dígitos começando com 2, 3, 4 ou 5, incluindo 40XX e 41XX), número do rodapé ou botão de WhatsApp do site, número marcado atendimento/central/suporte/comercial/vendas e número de fornecedor de plataforma.
-
-COMO LER OS RESULTADOS
-- Entre vários sócios, prefira "Sócio-Administrador".
-- Confirme a cidade; empresa homônima de outro estado não serve.
-- Copie o número exatamente como aparece.
-
-RESPOSTA
-Retorne somente este JSON, sem texto ou Markdown:
-{"empresa":"","cnpj":null,"diretor":null,"cargo":null,"telefone_diretor":{"numero":null,"evidencia":null,"fonte":null},"confianca":"baixa","email_diretor":null,"outros_telefones":[],"etapas_feitas":[]}
-
-Preenchimento:
-- telefone_diretor.evidencia: número da evidência de 1 a 5 e explicação curta. Se não houver número direto, numero, evidencia e fonte devem ser null.
-- telefone_diretor.fonte e outros_telefones.fonte: URL da fonte efetivamente consultada; nunca invente URLs.
-- confianca: "alta" para evidência 1 ou 2, ou duas evidências diferentes; "media" para uma evidência 3, 4 ou 5; "baixa" sem telefone direto.
-- outros_telefones: use somente tipo "central", "fixo", "celular_empresa" ou "0800".
-- etapas_feitas: códigos das etapas realmente executadas, como ["A1","A2","B1","B2","B3","B4"]."""
 FIELD_ALIASES = {
     "company_name": {"companyname", "nomeempresa", "razaosocial", "nomefantasia"},
     "location": {"location", "localizacao", "endereco", "address"},
@@ -230,34 +180,46 @@ class CompanyResearchIntegration:
             f"Empresa: {short_name}\n"
             f"Endereço: {address or 'Não informado'}"
         )
-        try:
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=16000,
-                output_config={
-                    "effort": "high",
-                    "format": {
-                        "type": "json_schema",
-                        "schema": RESEARCH_OUTPUT_SCHEMA,
-                    },
+        request = {
+            "model": self.model,
+            "max_tokens": 20000,
+            "output_config": {
+                "effort": "high",
+                "format": {
+                    "type": "json_schema",
+                    "schema": RESEARCH_OUTPUT_SCHEMA,
                 },
-                system=RESEARCH_SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": content}],
-                tools=[
-                    {
-                        "type": "web_search_20250305",
-                        "name": "web_search",
-                        "max_uses": 10,
-                        "user_location": {"type": "approximate", "country": "BR"},
-                    },
-                    {
-                        "type": "web_fetch_20250910",
-                        "name": "web_fetch",
-                        "max_uses": 3,
-                        "max_content_tokens": 15000,
-                    },
-                ],
-            )
+            },
+            "system": RESEARCH_SYSTEM_PROMPT,
+            "tools": [
+                {
+                    "type": "web_search_20250305",
+                    "name": "web_search",
+                    "max_uses": 15,
+                    "user_location": {"type": "approximate", "country": "BR"},
+                },
+                {
+                    "type": "web_fetch_20250910",
+                    "name": "web_fetch",
+                    "max_uses": 4,
+                    "max_content_tokens": 20000,
+                },
+            ],
+        }
+        messages = [{"role": "user", "content": content}]
+        input_tokens = 0
+        output_tokens = 0
+        continuations = 0
+        try:
+            while True:
+                response = self.client.messages.create(**request, messages=messages)
+                usage = getattr(response, "usage", None)
+                input_tokens += getattr(usage, "input_tokens", 0) or 0
+                output_tokens += getattr(usage, "output_tokens", 0) or 0
+                if getattr(response, "stop_reason", None) != "pause_turn":
+                    break
+                messages.append({"role": "assistant", "content": response.content})
+                continuations += 1
         except anthropic.APIError as err:
             status_code = 429 if isinstance(err, anthropic.RateLimitError) else 502
             provider_message = self._api_error_message(err)
@@ -273,12 +235,12 @@ class CompanyResearchIntegration:
                 status_code=status_code,
             ) from err
 
-        usage = getattr(response, "usage", None)
         logger.info(
-            "Pesquisa empresarial concluída (model=%s, input_tokens=%s, output_tokens=%s, stop_reason=%s)",
+            "Pesquisa empresarial concluída (model=%s, input_tokens=%s, output_tokens=%s, continuations=%s, stop_reason=%s)",
             self.model,
-            getattr(usage, "input_tokens", None),
-            getattr(usage, "output_tokens", None),
+            input_tokens,
+            output_tokens,
+            continuations,
             getattr(response, "stop_reason", None),
         )
         return self._parse_search_response(response)
@@ -306,8 +268,9 @@ class CompanyResearchIntegration:
             raise CompanyResearchError("Claude não retornou o JSON estruturado da pesquisa.")
 
         expected_fields = {
-            "empresa", "cnpj", "diretor", "cargo", "telefone_diretor",
-            "confianca", "email_diretor", "outros_telefones", "etapas_feitas",
+            "empresa", "cnpj", "razao_social", "diretor", "cargo", "confianca_nome",
+            "telefone_diretor", "confianca", "email_diretor", "diretor_planilha",
+            "telefone_planilha", "observacao", "outros_telefones", "etapas_feitas",
         }
         if not expected_fields.issubset(payload):
             raise CompanyResearchError("Claude retornou um JSON sem todos os campos obrigatórios.")
@@ -321,9 +284,16 @@ class CompanyResearchIntegration:
 
         company = response_text(payload["empresa"], "empresa")
         cnpj = response_text(payload["cnpj"], "cnpj", nullable=True)
+        legal_name = response_text(payload["razao_social"], "razao_social", nullable=True)
         director = response_text(payload["diretor"], "diretor", nullable=True)
         role = response_text(payload["cargo"], "cargo", nullable=True)
+        name_confidence = response_text(payload["confianca_nome"], "confianca_nome")
+        if name_confidence not in {"alta", "media", "baixa"}:
+            raise CompanyResearchError("Claude retornou um nível de confiança do nome inválido.")
         email = response_text(payload["email_diretor"], "email_diretor", nullable=True)
+        spreadsheet_director = response_text(payload["diretor_planilha"], "diretor_planilha")
+        spreadsheet_phones = response_text(payload["telefone_planilha"], "telefone_planilha")
+        notes = response_text(payload["observacao"], "observacao", nullable=True)
         confidence = response_text(payload["confianca"], "confianca")
         if confidence not in {"alta", "media", "baixa"}:
             raise CompanyResearchError("Claude retornou um nível de confiança inválido.")
@@ -333,7 +303,24 @@ class CompanyResearchIntegration:
         def response_source(value, field, nullable=False):
             source = response_text(value, field, nullable=nullable)
             if source is not None and source not in source_urls:
-                raise CompanyResearchError(f"A fonte informada em {field} não aparece nos resultados consultados.")
+                source_host = urlsplit(
+                    source if "://" in source else f"//{source}"
+                ).hostname
+                source_host = (source_host or "").lower().removeprefix("www.")
+                matching_urls = []
+                if source_host:
+                    for cited_url in sorted(source_urls):
+                        cited_host = (urlsplit(cited_url).hostname or "").lower().removeprefix("www.")
+                        if (
+                            cited_host == source_host
+                            or cited_host.endswith(f".{source_host}")
+                        ):
+                            matching_urls.append(cited_url)
+                if not matching_urls:
+                    raise CompanyResearchError(
+                        f"A fonte informada em {field} não aparece nos resultados consultados."
+                    )
+                source = matching_urls[0]
             return source
 
         direct_phone = payload["telefone_diretor"]
@@ -371,13 +358,19 @@ class CompanyResearchIntegration:
             })
 
         completed_steps = payload["etapas_feitas"]
-        valid_steps = {"A1", "A2", "B1", "B2", "B3", "B4", "B5", "C1"}
+        valid_steps = {
+            "A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2",
+            "D1", "D2", "D3", "D4", "E1", "E2", "E3", "E4", "F1",
+        }
         if (
             not isinstance(completed_steps, list)
             or any(not isinstance(step, str) or step not in valid_steps for step in completed_steps)
         ):
             raise CompanyResearchError("Claude retornou uma lista de etapas inválida.")
-        missing_required_steps = {"A1", "B1"} - set(completed_steps)
+        required_steps = {"A1"}
+        if cnpj:
+            required_steps.add("B1")
+        missing_required_steps = required_steps - set(completed_steps)
         if missing_required_steps:
             logger.warning(
                 "Claude não confirmou as etapas obrigatórias %s; retornando os dados válidos encontrados",
@@ -387,8 +380,10 @@ class CompanyResearchIntegration:
         return {
             "empresa": company,
             "cnpj": cnpj,
+            "razao_social": legal_name,
             "diretor": director,
             "cargo": role,
+            "confianca_nome": name_confidence,
             "telefone_diretor": {
                 "numero": phone_number,
                 "evidencia": phone_evidence,
@@ -396,6 +391,9 @@ class CompanyResearchIntegration:
             },
             "confianca": confidence,
             "email_diretor": email,
+            "diretor_planilha": spreadsheet_director,
+            "telefone_planilha": spreadsheet_phones,
+            "observacao": notes,
             "outros_telefones": normalized_other_phones,
             "etapas_feitas": completed_steps,
         }

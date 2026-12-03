@@ -7,13 +7,15 @@ import io
 import json
 import logging
 import math
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.comments import Comment
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -30,6 +32,60 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Leads"])
 COMPANY_RESEARCH_CACHE_TTL = timedelta(hours=24)
 COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS = 2
+
+
+def _spreadsheet_director(research: dict) -> str:
+    spreadsheet_value = research.get("diretor_planilha")
+    if isinstance(spreadsheet_value, str) and spreadsheet_value.strip() not in {"", "—"}:
+        return spreadsheet_value.strip()
+
+    director = research.get("diretor")
+    if not isinstance(director, str) or not director.strip():
+        return spreadsheet_value.strip() if isinstance(spreadsheet_value, str) else "—"
+
+    role = research.get("cargo")
+    value = f"{director.strip()} ({role.strip()})" if isinstance(role, str) and role.strip() else director.strip()
+    if research.get("confianca_nome") in {"media", "baixa"}:
+        value += " — confirmar"
+    return value
+
+
+def _spreadsheet_phones(lead: Lead, research: dict) -> str:
+    spreadsheet_value = research.get("telefone_planilha")
+    phones: list[str] = []
+
+    def add_phone(value: str, label: Optional[str] = None) -> None:
+        normalized = re.sub(r"\D", "", value)
+        if not normalized or any(re.sub(r"\D", "", phone) == normalized for phone in phones):
+            return
+        phones.append(f"{value} ({label})" if label else value)
+
+    if isinstance(spreadsheet_value, str) and spreadsheet_value.strip() not in {"", "—"}:
+        if not spreadsheet_value.strip().startswith("— (e-mail"):
+            for phone in spreadsheet_value.split(" / "):
+                if phone.strip():
+                    add_phone(phone.strip())
+
+    direct_phone = research.get("telefone_diretor") or {}
+    if isinstance(direct_phone, dict) and direct_phone.get("numero"):
+        add_phone(str(direct_phone["numero"]))
+
+    other_phones = research.get("outros_telefones") or []
+    if isinstance(other_phones, list):
+        for phone in other_phones:
+            if not isinstance(phone, dict) or not phone.get("numero"):
+                continue
+            phone_type = phone.get("tipo")
+            add_phone(str(phone["numero"]), str(phone_type) if phone_type else None)
+
+    if lead.phone:
+        add_phone(f"{lead.phone} [Google Maps]")
+
+    if phones:
+        return " / ".join(phones[:4])
+    if isinstance(spreadsheet_value, str) and spreadsheet_value.strip():
+        return spreadsheet_value.strip()
+    return "—"
 
 
 def _is_incomplete_company_research(data: dict) -> bool:
@@ -428,78 +484,88 @@ async def export_leads_excel(
     worksheet.append([
         "Nome",
         "Endereço",
-        "Telefone da empresa",
         "Avaliação Google",
-        "Nome do responsável",
-        "Cargo",
-        "Telefone do responsável",
-        "Outros telefones",
-        "Status da pesquisa",
+        "Diretor",
+        "Telefone",
     ])
 
     header_fill = PatternFill(fill_type="solid", fgColor="16324F")
     header_font = Font(bold=True, color="FFFFFF", size=12)
     header_alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    cell_border = Border(
+        left=Side(style="thin", color="D9E1F2"),
+        right=Side(style="thin", color="D9E1F2"),
+        top=Side(style="thin", color="D9E1F2"),
+        bottom=Side(style="thin", color="D9E1F2"),
+    )
     for cell in worksheet[1]:
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = header_alignment
+        cell.border = cell_border
+    worksheet.row_dimensions[1].height = 30
 
     for lead, (research, research_error) in zip(leads, research_results):
-        director_phone = (research or {}).get("telefone_diretor") or {}
-        other_phones = (research or {}).get("outros_telefones") or []
-        missing_steps = {"A1", "B1"} - set((research or {}).get("etapas_feitas") or [])
-        if research_error:
-            research_status = f"Falha: {research_error}"
-        elif missing_steps:
-            research_status = (
-                "Parcial: etapas não confirmadas "
-                + ", ".join(sorted(missing_steps))
-            )
-        else:
-            research_status = "Pesquisa concluída"
+        research = research or {}
+        director = _spreadsheet_director(research)
+        phone_value = _spreadsheet_phones(lead, research)
         worksheet.append([
             lead.name or "",
             lead.address or "",
-            lead.phone or "",
             lead.google_rating if lead.google_rating is not None else "",
-            (research or {}).get("diretor") or "",
-            (research or {}).get("cargo") or "",
-            director_phone.get("numero") or "",
-            "; ".join(
-                f"{phone.get('numero')} ({phone.get('tipo') or 'outro'})"
-                if phone.get("tipo")
-                else str(phone.get("numero"))
-                for phone in other_phones
-                if isinstance(phone, dict) and phone.get("numero")
-            ),
-            research_status,
+            director,
+            phone_value,
         ])
+        director_cell = worksheet.cell(row=worksheet.max_row, column=4)
+        completed_steps = set(research.get("etapas_feitas") or [])
+        required_steps = {"A1"}
+        if research.get("cnpj"):
+            required_steps.add("B1")
+        missing_steps = required_steps - completed_steps
+        comments = []
+        observation = research.get("observacao")
+        if isinstance(observation, str) and observation.strip():
+            comments.append(observation.strip())
+        if research_error:
+            comments.append(f"Falha na pesquisa: {research_error}")
+        elif missing_steps:
+            comments.append(
+                "Pesquisa parcial: etapas não confirmadas "
+                + ", ".join(sorted(missing_steps))
+            )
+        if comments:
+            director_cell.comment = Comment("\n".join(comments), "Sistema")
 
     column_widths = {
-        "A": 40,
-        "B": 70,
-        "C": 24,
-        "D": 20,
-        "E": 35,
-        "F": 30,
-        "G": 25,
-        "H": 45,
-        "I": 55,
+        "A": 38,
+        "B": 52,
+        "C": 18,
+        "D": 46,
+        "E": 44,
     }
     for column, width in column_widths.items():
         worksheet.column_dimensions[column].width = width
 
     for row in worksheet.iter_rows(min_row=2):
         for cell in row:
-            cell.alignment = Alignment(vertical="top", wrap_text=True)
-        row_lines = [
-            math.ceil(len(str(cell.value or "")) / column_widths[cell.column_letter])
-            for cell in row
-        ]
-        row_height = min(max(max(row_lines, default=1), 1) * 18, 409)
+            cell.border = cell_border
+            cell.font = Font(name="Calibri", size=11)
+            cell.alignment = Alignment(
+                horizontal="center" if cell.column == 3 else "left",
+                vertical="center",
+                wrap_text=True,
+            )
+        row_lines = []
+        for cell in row:
+            value = str(cell.value or "")
+            width = column_widths[cell.column_letter]
+            row_lines.append(max(
+                math.ceil(len(line) / max(width - 2, 1))
+                for line in value.splitlines() or [""]
+            ))
+        row_height = min(max(max(row_lines, default=1), 1) * 20, 409)
         worksheet.row_dimensions[row[0].row].height = row_height
-        row[3].number_format = "0.0"
+        row[2].number_format = "0.0"
 
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions

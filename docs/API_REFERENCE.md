@@ -205,15 +205,17 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 * **Descrição:** Pesquisa dados públicos para qualificação comercial com Claude, usando web search e web fetch.
 * **Pré-requisito:** `ANTHROPIC_API_KEY` configurada no backend e Web Search e Web Fetch habilitados para a organização em [Claude Console > Settings > Capabilities](https://platform.claude.com/settings/capabilities); não é necessário configurar um agente separado. O modelo é fixo em `claude-haiku-5-5`.
 * **Escopo:** Uma empresa por chamada. A pesquisa prioriza identificar telefone direto do dono/diretor usando fontes públicas; não usa busca de pessoa física, consulta de CPF ou dados vazados. Números de central são separados dos diretos.
-* **Acionamento e consumo:** A pesquisa começa após solicitação explícita na ficha do lead ou seleção de leads na campanha. Cada empresa é processada em uma chamada com esforço alto e até 16.000 tokens de saída, no máximo 10 buscas e 3 páginas abertas, com até 15.000 tokens de conteúdo por página. Resultados são reutilizados por 24 horas.
+* **Acionamento e consumo:** A pesquisa começa após solicitação explícita na ficha do lead ou seleção de leads na campanha. Cada empresa usa `claude-haiku-5-5`, esforço alto, até 20.000 tokens por resposta, no máximo 15 buscas e 4 páginas abertas (até 20.000 tokens por página). Respostas pausadas são continuadas até a conclusão. Resultados são reutilizados por 24 horas para evitar chamadas pagas repetidas.
 * **Erro do provedor:** Se Web Search ou Web Fetch estiver desativado na organização, a Anthropic responde HTTP 400. O backend retorna a mensagem detalhada recebida para facilitar a correção da configuração.
 * **Resposta de Sucesso (200 OK):** O corpo contém exatamente os campos abaixo. As fontes associadas a telefones são URLs encontradas nos resultados consultados.
   ```json
   {
     "empresa": "Empresa Exemplo",
     "cnpj": "12.345.678/0001-90",
+    "razao_social": "EMPRESA EXEMPLO LTDA",
     "diretor": "Ana Silva",
     "cargo": "Sócio-Administrador",
+    "confianca_nome": "alta",
     "telefone_diretor": {
       "numero": "(11) 99999-0000",
       "evidencia": "1: cadastro MEI com telefone da titular",
@@ -221,6 +223,9 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
     },
     "confianca": "alta",
     "email_diretor": null,
+    "diretor_planilha": "Ana Silva (Sócio-Administrador)",
+    "telefone_planilha": "(11) 99999-0000 [CNPJ] / (11) 3000-0000",
+    "observacao": null,
     "outros_telefones": [
       {
         "numero": "(11) 3000-0000",
@@ -234,11 +239,11 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 * **Uso no Frontend:** Iniciado pelo botão “Pesquisar dados públicos” na ficha do lead ou pela ação de coletar dados dos leads selecionados na campanha.
 
 #### `GET /api/campaigns/:campaignId/leads/export`
-* **Descrição:** Pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e retorna uma planilha Excel `.xlsx` para download, com nome e telefone do responsável, outros telefones e dados básicos do lead. Resultados de pesquisa, inclusive parciais, são reutilizados do cache por até 24 horas para permitir refazer o download sem repetir chamadas pagas. Se a pesquisa de um lead falhar, a exportação continua e registra o erro na coluna "Status da pesquisa". Quando faltarem etapas obrigatórias, os dados válidos encontrados são incluídos e a pesquisa é marcada como parcial.
+* **Descrição:** Pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e retorna uma planilha Excel `.xlsx` formatada com cinco colunas: nome, endereço, avaliação Google, diretor e telefone. Nome/cargo e até quatro telefones são consolidados em suas células, com cabeçalho destacado, bordas, quebra de texto, filtro e primeira linha congelada. Observações, falhas ou pesquisa parcial ficam como comentário na célula do diretor. Resultados de pesquisa, inclusive parciais, são reutilizados do cache por até 24 horas para permitir refazer o download sem repetir chamadas pagas. Se a pesquisa falhar ou ficar parcial, a exportação continua.
 * **Parâmetros:** `campaignId` (parâmetro de URL).
 * **Resposta de Sucesso (200 OK):**
   * Cabeçalho HTTP: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
-  * Corpo: Arquivo `.xlsx` com nome, endereço, telefone da empresa, avaliação Google, nome/cargo do responsável e telefones encontrados.
+  * Corpo: Arquivo `.xlsx` com as colunas `Nome`, `Endereço`, `Avaliação Google`, `Diretor` e `Telefone`.
 * **Uso no Frontend:** Acionado pelo botão "Exportar Excel" na tela da campanha.
 
 ---

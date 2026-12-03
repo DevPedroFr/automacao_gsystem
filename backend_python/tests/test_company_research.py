@@ -24,8 +24,10 @@ class CompanyResearchTests(unittest.TestCase):
         payload = {
             "empresa": "Empresa Exemplo",
             "cnpj": "12.345.678/0001-90",
+            "razao_social": "Empresa Exemplo Ltda",
             "diretor": "Ana Silva",
             "cargo": "Sócia-Administradora",
+            "confianca_nome": "alta",
             "telefone_diretor": {
                 "numero": "(11) 99999-0000",
                 "evidencia": "1: cadastro MEI com telefone da titular",
@@ -33,6 +35,9 @@ class CompanyResearchTests(unittest.TestCase):
             },
             "confianca": "alta",
             "email_diretor": "ana@example.com",
+            "diretor_planilha": "Ana Silva (Sócia-Administradora)",
+            "telefone_planilha": "(11) 99999-0000 [CNPJ] / (11) 3000-0000",
+            "observacao": None,
             "outros_telefones": [{
                 "numero": "(11) 3000-0000",
                 "tipo": "central",
@@ -94,7 +99,7 @@ class CompanyResearchTests(unittest.TestCase):
         self.assertEqual(result, payload)
         request = client_factory.return_value.messages.create.call_args.kwargs
         self.assertEqual(request["model"], "claude-haiku-5-5")
-        self.assertEqual(request["max_tokens"], 16000)
+        self.assertEqual(request["max_tokens"], 20000)
         self.assertEqual(request["output_config"]["effort"], "high")
         self.assertEqual(request["output_config"]["format"]["type"], "json_schema")
         schema = request["output_config"]["format"]["schema"]
@@ -104,20 +109,21 @@ class CompanyResearchTests(unittest.TestCase):
             {
                 "type": "web_search_20250305",
                 "name": "web_search",
-                "max_uses": 10,
+                "max_uses": 15,
                 "user_location": {"type": "approximate", "country": "BR"},
             },
             {
                 "type": "web_fetch_20250910",
                 "name": "web_fetch",
-                "max_uses": 3,
-                "max_content_tokens": 15000,
+                "max_uses": 4,
+                "max_content_tokens": 20000,
             },
         ])
         self.assertIn("Empresa Exemplo", request["messages"][0]["content"])
         self.assertNotIn("Rastreamento Veicular", request["messages"][0]["content"])
         self.assertIn("A1. [OBRIGATÓRIA]", request["system"])
-        self.assertIn("B1. [OBRIGATÓRIA]", request["system"])
+        self.assertIn("Fase E", request["system"])
+        self.assertIn("diretor_planilha", request["system"])
         self.assertIn("telefone direto", request["system"].lower())
         client_factory.return_value.messages.create.assert_called_once()
         self.assertEqual(client_factory.call_args.kwargs["max_retries"], 0)
@@ -125,6 +131,25 @@ class CompanyResearchTests(unittest.TestCase):
             CompanyResearchIntegration._short_company_name("Top Tracker Rastreadores Veiculares"),
             "Top Tracker",
         )
+
+    @patch("app.integrations.company_research.anthropic.Anthropic")
+    def test_search_continues_when_claude_pauses_mid_research(self, client_factory):
+        payload = self._research_payload()
+        source_urls = ["https://example.com/cadastro", "https://example.com/contato"]
+        paused_response = self._research_response(payload, source_urls)
+        paused_response.stop_reason = "pause_turn"
+        final_response = self._research_response(payload, source_urls)
+        client_factory.return_value.messages.create.side_effect = [
+            paused_response,
+            final_response,
+        ]
+
+        result = CompanyResearchIntegration("test-api-key").search_company("Empresa", "Endereço")
+
+        self.assertEqual(result, payload)
+        calls = client_factory.return_value.messages.create.call_args_list
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1].kwargs["messages"][1]["content"], paused_response.content)
 
     @patch("app.integrations.company_research.anthropic.Anthropic")
     def test_search_uses_one_call_when_no_direct_phone_is_found(self, client_factory):
@@ -135,7 +160,7 @@ class CompanyResearchTests(unittest.TestCase):
             confianca="baixa",
             email_diretor=None,
             outros_telefones=[],
-            etapas_feitas=["A1", "A2", "B1", "B2", "B3", "B4", "B5", "C1"],
+            etapas_feitas=["A1", "A2", "B1", "B2", "B3", "C1", "C2", "D1", "E4", "F1"],
         )
         client_factory.return_value.messages.create.return_value = self._research_response(payload)
 
@@ -157,6 +182,39 @@ class CompanyResearchTests(unittest.TestCase):
         self.assertEqual(result["diretor"], "Ana Silva")
         self.assertEqual(result["telefone_diretor"]["numero"], "(11) 99999-0000")
         self.assertEqual(result["etapas_feitas"], ["B1"])
+
+    @patch("app.integrations.company_research.anthropic.Anthropic")
+    def test_b1_is_not_required_when_no_cnpj_was_found(self, client_factory):
+        payload = self._research_payload(
+            cnpj=None,
+            diretor=None,
+            cargo=None,
+            telefone_diretor={"numero": None, "evidencia": None, "fonte": None},
+            confianca="baixa",
+            outros_telefones=[],
+            etapas_feitas=["A1", "C1", "D3"],
+        )
+        client_factory.return_value.messages.create.return_value = self._research_response(payload)
+
+        result = CompanyResearchIntegration("test-api-key").search_company("Empresa", "Endereço")
+
+        self.assertEqual(result["etapas_feitas"], ["A1", "C1", "D3"])
+
+    @patch("app.integrations.company_research.anthropic.Anthropic")
+    def test_domain_only_source_is_resolved_to_a_cited_url(self, client_factory):
+        payload = self._research_payload()
+        payload["telefone_diretor"]["fonte"] = "cnpj.biz"
+        client_factory.return_value.messages.create.return_value = self._research_response(
+            payload,
+            ["https://cnpj.biz/cadastro", "https://example.com/contato"],
+        )
+
+        result = CompanyResearchIntegration("test-api-key").search_company("Empresa", "Endereço")
+
+        self.assertEqual(
+            result["telefone_diretor"]["fonte"],
+            "https://cnpj.biz/cadastro",
+        )
 
     @patch("app.integrations.company_research.anthropic.Anthropic")
     def test_search_rejects_a_source_not_found_in_search_results(self, client_factory):
@@ -324,8 +382,9 @@ class CompanyResearchTests(unittest.TestCase):
             self.assertEqual(first["empresa"], "Empresa um")
             self.assertEqual(second["empresa"], "Empresa dois")
             self.assertEqual(set(first), {
-                "empresa", "cnpj", "diretor", "cargo", "telefone_diretor", "confianca",
-                "email_diretor", "outros_telefones", "etapas_feitas",
+                "empresa", "cnpj", "razao_social", "diretor", "cargo", "confianca_nome",
+                "telefone_diretor", "confianca", "email_diretor", "diretor_planilha",
+                "telefone_planilha", "observacao", "outros_telefones", "etapas_feitas",
             })
             self.assertEqual(cached_first, first)
             self.assertEqual(cached_second, second)
