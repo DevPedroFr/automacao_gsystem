@@ -2,10 +2,15 @@ import asyncio
 import io
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, call, patch
 
 from openpyxl import load_workbook
 
-from app.api.leads import _campaign_lead_to_dict, export_leads_excel
+from app.api.leads import (
+    COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS,
+    _campaign_lead_to_dict,
+    export_leads_excel,
+)
 from app.core.auth import AuthenticatedUser
 from app.db.models import Campaign, Lead
 from app.workers.campaign_worker import _process_single_lead
@@ -29,18 +34,22 @@ class FakeQuery:
 
 
 class FakeSession:
+    def __init__(self, leads=None):
+        self.leads = leads or [
+            SimpleNamespace(
+                id="lead-1",
+                name="Clínica Exemplo",
+                address='Rua Central, 100; "Centro", Campinas, SP',
+                google_rating=4.7,
+                phone="(19) 99999-0000",
+            )
+        ]
+
     def query(self, model):
         if model is Campaign:
             return FakeQuery(SimpleNamespace(id="campaign-id"))
         if model is Lead:
-            return FakeQuery([
-                SimpleNamespace(
-                    name="Clínica Exemplo",
-                    address='Rua Central, 100; "Centro", Campinas, SP',
-                    google_rating=4.7,
-                    phone="(19) 99999-0000",
-                )
-            ])
+            return FakeQuery(self.leads)
         raise AssertionError(f"Consulta inesperada: {model}")
 
 
@@ -85,8 +94,19 @@ class CampaignWorkerTests(unittest.TestCase):
         )
         self.assertEqual(result["phone"], "(19) 99999-0000")
 
-    def test_campaign_excel_is_formatted_and_contains_only_requested_columns(self):
-        response = export_leads_excel("campaign-id", FakeSession(), self.user)
+    @patch(
+        "app.api.leads.research_lead",
+        new_callable=AsyncMock,
+        return_value={
+            "diretor": "Ana Silva",
+            "cargo": "Sócia",
+            "telefone_diretor": {"numero": "(11) 98888-0000"},
+            "outros_telefones": [{"numero": "(11) 3000-0000", "tipo": "central"}],
+        },
+    )
+    def test_campaign_excel_includes_researched_contact_data(self, research_lead_mock):
+        session = FakeSession()
+        response = asyncio.run(export_leads_excel("campaign-id", session, self.user))
 
         async def read_response():
             chunks = [chunk async for chunk in response.body_iterator]
@@ -106,17 +126,58 @@ class CampaignWorkerTests(unittest.TestCase):
         )
         self.assertEqual(
             [cell.value for cell in worksheet[1]],
-            ["Nome", "Endereço", "Avaliação Google"],
+            [
+                "Nome",
+                "Endereço",
+                "Telefone da empresa",
+                "Avaliação Google",
+                "Nome do responsável",
+                "Cargo",
+                "Telefone do responsável",
+                "Outros telefones",
+            ],
         )
         self.assertTrue(all(cell.font.bold for cell in worksheet[1]))
         self.assertEqual(worksheet["A2"].value, "Clínica Exemplo")
         self.assertEqual(worksheet["B2"].value, 'Rua Central, 100; "Centro", Campinas, SP')
-        self.assertEqual(worksheet["C2"].value, 4.7)
+        self.assertEqual(worksheet["C2"].value, "(19) 99999-0000")
+        self.assertEqual(worksheet["D2"].value, 4.7)
+        self.assertEqual(worksheet["E2"].value, "Ana Silva")
+        self.assertEqual(worksheet["F2"].value, "Sócia")
+        self.assertEqual(worksheet["G2"].value, "(11) 98888-0000")
+        self.assertEqual(worksheet["H2"].value, "(11) 3000-0000 (central)")
         self.assertEqual(worksheet.column_dimensions["B"].width, 70)
         self.assertTrue(worksheet["B2"].alignment.wrap_text)
         self.assertEqual(worksheet.freeze_panes, "A2")
-        self.assertEqual(worksheet.auto_filter.ref, "A1:C2")
-        self.assertNotIn("Telefone", [cell.value for cell in worksheet[1]])
+        self.assertEqual(worksheet.auto_filter.ref, "A1:H2")
+        research_lead_mock.assert_awaited_once_with("lead-1", session, self.user)
+
+    @patch("app.api.leads.asyncio.sleep", new_callable=AsyncMock)
+    @patch("app.api.leads.research_lead", new_callable=AsyncMock)
+    def test_campaign_excel_researches_leads_sequentially_with_an_interval(
+        self,
+        research_lead_mock,
+        sleep_mock,
+    ):
+        research_lead_mock.side_effect = [
+            {"diretor": "Ana", "telefone_diretor": {}, "outros_telefones": []},
+            {"diretor": "Bruno", "telefone_diretor": {}, "outros_telefones": []},
+        ]
+        session = FakeSession([
+            SimpleNamespace(id="lead-1", name="Empresa A", address="", phone="", google_rating=None),
+            SimpleNamespace(id="lead-2", name="Empresa B", address="", phone="", google_rating=None),
+        ])
+
+        asyncio.run(export_leads_excel("campaign-id", session, CampaignWorkerTests.user))
+
+        self.assertEqual(
+            research_lead_mock.await_args_list,
+            [
+                call("lead-1", session, CampaignWorkerTests.user),
+                call("lead-2", session, CampaignWorkerTests.user),
+            ],
+        )
+        sleep_mock.assert_awaited_once_with(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":

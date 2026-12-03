@@ -206,7 +206,7 @@ export default function CampaignsPage() {
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Erro ao exportar Excel:', err);
-      alert('Não foi possível exportar a planilha.');
+      alert(err.message || 'Não foi possível exportar a planilha.');
     } finally {
       setActionLoading((prev) => ({ ...prev, [campaignId]: null }));
     }

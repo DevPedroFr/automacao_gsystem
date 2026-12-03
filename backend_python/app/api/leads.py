@@ -2,6 +2,7 @@
 Router /api/campaigns/:campaignId/leads e /api/leads — Gerenciamento de leads.
 Porta fiel das rotas do backend Node.js (routes/leads.js) com exportação CSV.
 """
+import asyncio
 import io
 import json
 import logging
@@ -28,6 +29,7 @@ from app.integrations.company_research import CompanyResearchError, CompanyResea
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Leads"])
 COMPANY_RESEARCH_CACHE_TTL = timedelta(hours=24)
+COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS = 2
 
 
 def _is_incomplete_company_research(data: dict) -> bool:
@@ -391,7 +393,7 @@ async def research_lead(
 
 
 @router.get("/api/campaigns/{campaign_id}/leads/export", summary="Exporta leads em Excel")
-def export_leads_excel(
+async def export_leads_excel(
     campaign_id: str,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
@@ -409,10 +411,25 @@ def export_leads_excel(
         .all()
     )
 
+    research_results = []
+    for index, lead in enumerate(leads):
+        if index:
+            await asyncio.sleep(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
+        research_results.append(await research_lead(lead.id, db, user))
+
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "Leads"
-    worksheet.append(["Nome", "Endereço", "Avaliação Google"])
+    worksheet.append([
+        "Nome",
+        "Endereço",
+        "Telefone da empresa",
+        "Avaliação Google",
+        "Nome do responsável",
+        "Cargo",
+        "Telefone do responsável",
+        "Outros telefones",
+    ])
 
     header_fill = PatternFill(fill_type="solid", fgColor="16324F")
     header_font = Font(bold=True, color="FFFFFF", size=12)
@@ -422,25 +439,49 @@ def export_leads_excel(
         cell.font = header_font
         cell.alignment = header_alignment
 
-    for lead in leads:
+    for lead, research in zip(leads, research_results):
+        director_phone = research.get("telefone_diretor") or {}
+        other_phones = research.get("outros_telefones") or []
         worksheet.append([
             lead.name or "",
             lead.address or "",
+            lead.phone or "",
             lead.google_rating if lead.google_rating is not None else "",
+            research.get("diretor") or "",
+            research.get("cargo") or "",
+            director_phone.get("numero") or "",
+            "; ".join(
+                f"{phone.get('numero')} ({phone.get('tipo') or 'outro'})"
+                if phone.get("tipo")
+                else str(phone.get("numero"))
+                for phone in other_phones
+                if isinstance(phone, dict) and phone.get("numero")
+            ),
         ])
 
-    column_widths = {"A": 40, "B": 70, "C": 20}
+    column_widths = {
+        "A": 40,
+        "B": 70,
+        "C": 24,
+        "D": 20,
+        "E": 35,
+        "F": 30,
+        "G": 25,
+        "H": 45,
+    }
     for column, width in column_widths.items():
         worksheet.column_dimensions[column].width = width
 
     for row in worksheet.iter_rows(min_row=2):
         for cell in row:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
-        name_lines = math.ceil(len(str(row[0].value or "")) / column_widths["A"])
-        address_lines = math.ceil(len(str(row[1].value or "")) / column_widths["B"])
-        row_height = min(max(name_lines, address_lines, 1) * 18, 409)
+        row_lines = [
+            math.ceil(len(str(cell.value or "")) / column_widths[cell.column_letter])
+            for cell in row
+        ]
+        row_height = min(max(max(row_lines, default=1), 1) * 18, 409)
         worksheet.row_dimensions[row[0].row].height = row_height
-        row[2].number_format = "0.0"
+        row[3].number_format = "0.0"
 
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions

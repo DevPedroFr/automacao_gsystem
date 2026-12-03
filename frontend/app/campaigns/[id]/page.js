@@ -129,6 +129,7 @@ export default function CampaignDetailPage() {
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error('Erro ao exportar Excel:', err);
+      window.alert(err.message || 'Não foi possível exportar a planilha.');
     } finally {
       setExporting(false);
     }
