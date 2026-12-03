@@ -2,7 +2,7 @@
 
 ## Arquivo de usuários
 
-O arquivo ativo é `backend_python/users.json`. Ele é local, ignorado pelo Git e lido sempre que alguém faz login. O formato é uma lista:
+O arquivo ativo é definido por `USERS_FILE_PATH`; sem essa variável, o backend usa `backend_python/users.json`. Ele é lido sempre que alguém faz login. O formato é uma lista:
 
 ```json
 [
@@ -22,9 +22,13 @@ Valores permitidos para `access_level`:
 | `g_system` | Campanhas e CRM da G-System |
 | `diretoria` | Acesso completo às campanhas e ao CRM das duas empresas |
 
-As senhas não devem ser gravadas em texto puro. No diretório `backend_python`, execute `python scripts/generate_password_hash.py`, informe e confirme a senha, e copie o valor impresso para `password_hash`. Adicione ou remova usuários editando `users.json`; não é necessário reiniciar o backend para que alterações sejam usadas no próximo login.
+As senhas não devem ser gravadas em texto puro. No diretório `backend_python`, execute `python scripts/generate_password_hash.py`, informe e confirme a senha, e copie o valor impresso para `password_hash`. Adicione ou remova usuários editando o arquivo configurado; não é necessário reiniciar o backend para que alterações sejam usadas no próximo login.
 
 `backend_python/users.example.json` é somente um modelo. O arquivo ativo começa vazio; cadastre pelo menos um usuário antes de entrar no sistema.
+
+### Persistência em produção
+
+O filesystem do container pode ser recriado durante um deploy. Em produção, configure `USERS_FILE_PATH=/data/users.json` e monte um volume persistente do serviço do backend em `/data`. Copie os usuários atuais para esse volume antes de ativar a variável. Sem o volume persistente, uma recriação do container pode restaurar a senha temporária original e a exigência de troca.
 
 ## Chave de sessão
 

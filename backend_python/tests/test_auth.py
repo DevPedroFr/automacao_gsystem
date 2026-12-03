@@ -122,6 +122,8 @@ class AuthTests(unittest.TestCase):
                 new_login = login(
                     LoginRequest(username="spy-user", password="new-password-at-least-12")
                 )
+                with self.assertRaises(HTTPException) as temporary_password_error:
+                    login(LoginRequest(username="spy-user", password="current-password"))
                 authenticated = get_authenticated_user(
                     HTTPAuthorizationCredentials(
                         scheme="Bearer",
@@ -134,6 +136,25 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(stored_user["auth_version"], 1)
         self.assertFalse(authenticated.must_change_password)
         self.assertEqual(error.exception.status_code, 401)
+        self.assertEqual(temporary_password_error.exception.status_code, 401)
+
+    def test_user_store_can_be_written_to_a_persistent_directory(self):
+        from app.core.auth import save_users
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            users_file = Path(temp_dir) / "persistent" / "users.json"
+            user = {
+                "username": "spy-user",
+                "password_hash": hash_password("permanent-password"),
+                "access_level": "spy_car",
+                "must_change_password": False,
+                "auth_version": 1,
+            }
+            with patch("app.core.auth.USERS_FILE", users_file):
+                save_users([user])
+                persisted_user = load_users()[0]
+
+        self.assertEqual(persisted_user, user)
 
     def test_superadmin_can_list_and_reset_without_exposing_password_hashes(self):
         with tempfile.TemporaryDirectory() as temp_dir:

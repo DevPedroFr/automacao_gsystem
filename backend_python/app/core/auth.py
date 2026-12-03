@@ -18,7 +18,10 @@ from app.core.config import settings
 ACCESS_LEVELS = {"spy_car", "g_system", "diretoria", "superadmin"}
 TENANT_ACCESS_LEVELS = {"spy_car", "g_system"}
 TOKEN_LIFETIME_SECONDS = 12 * 60 * 60
-USERS_FILE = Path(__file__).resolve().parents[2] / "users.json"
+DEFAULT_USERS_FILE = Path(__file__).resolve().parents[2] / "users.json"
+USERS_FILE = Path(
+    os.getenv("USERS_FILE_PATH") or DEFAULT_USERS_FILE
+).expanduser()
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -120,6 +123,7 @@ def load_users() -> list[dict]:
 def save_users(users: list[dict]) -> None:
     temporary_path = None
     try:
+        USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",

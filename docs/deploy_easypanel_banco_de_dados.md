@@ -62,6 +62,9 @@ DATABASE_URL=postgresql://postgres:SUA_SENHA@postgres:5432/automacao_gp
 PORT=8000
 DEBUG=False
 
+# Arquivo de usuários em volume persistente
+USERS_FILE_PATH=/data/users.json
+
 # Chaves das APIs (Preencha com suas chaves de produção)
 GOOGLE_PLACES_API_KEY=AIzaSy...
 GOOGLE_PAGESPEED_API_KEY=
@@ -73,7 +76,10 @@ ANTHROPIC_API_KEY=sk-ant-api03-...
 5. **Domínio e Porta:**
    - Na aba **Domains**, configure o subdomínio da sua API (ex: `api.seudominio.com.br`).
    - **Container Port:** `8000`.
-6. Clique em **Deploy**.
+6. Configure um volume persistente para o serviço `backend`, montado em `/data`. Antes de ativar `USERS_FILE_PATH`, copie o arquivo de usuários atual para `/data/users.json` nesse volume.
+7. Clique em **Deploy**.
+
+> **Importante:** sem o volume persistente em `/data`, alterações de senha salvas no container podem ser perdidas quando o serviço for recriado. Isso pode reativar a senha temporária e pedir a troca novamente.
 
 > ✨ **Criação Automática de Tabelas:**  
 > Ao iniciar, o backend executa o `init_db()` do SQLAlchemy e cria todas as tabelas (`campaigns`, `leads`, `diagnostics`, `api_call_logs`, `settings`) **automaticamente no PostgreSQL**, sem você precisar rodar nenhum script SQL manual!
