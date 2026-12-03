@@ -342,6 +342,28 @@ class CompanyResearchTests(unittest.TestCase):
             engine.dispose()
 
     @patch("app.api.leads.settings.ANTHROPIC_API_KEY", "test-api-key")
+    @patch("app.api.leads.CompanyResearchIntegration.search_company")
+    def test_partial_research_is_cached_for_a_download_retry(self, search_company):
+        search_company.return_value = self._research_payload(etapas_feitas=["B1"])
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        try:
+            session.add(Lead(id="partial-lead", name="Empresa Exemplo"))
+            session.commit()
+
+            first = asyncio.run(research_lead("partial-lead", session, self.user))
+            second = asyncio.run(research_lead("partial-lead", session, self.user))
+
+            self.assertEqual(second, first)
+            self.assertEqual(second["diretor"], "Ana Silva")
+            self.assertEqual(second["etapas_feitas"], ["B1"])
+            search_company.assert_called_once()
+        finally:
+            session.close()
+            engine.dispose()
+
+    @patch("app.api.leads.settings.ANTHROPIC_API_KEY", "test-api-key")
     @patch(
         "app.api.leads.CompanyResearchIntegration.search_company",
         return_value={

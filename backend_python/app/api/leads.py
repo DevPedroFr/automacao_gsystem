@@ -48,7 +48,6 @@ def _is_incomplete_company_research(data: dict) -> bool:
         or data.get("confianca") not in {"alta", "media", "baixa"}
         or not isinstance(data.get("outros_telefones"), list)
         or not isinstance(steps, list)
-        or not {"A1", "B1"}.issubset(steps)
     )
 
 

@@ -234,7 +234,7 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 * **Uso no Frontend:** Iniciado pelo botão “Pesquisar dados públicos” na ficha do lead ou pela ação de coletar dados dos leads selecionados na campanha.
 
 #### `GET /api/campaigns/:campaignId/leads/export`
-* **Descrição:** Pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e retorna uma planilha Excel `.xlsx` para download, com nome e telefone do responsável, outros telefones e dados básicos do lead. Resultados de pesquisa válidos são reutilizados do cache por até 24 horas. Se a pesquisa de um lead falhar, a exportação continua e registra o erro na coluna "Status da pesquisa". Quando faltarem etapas obrigatórias, os dados válidos encontrados são incluídos e a pesquisa é marcada como parcial.
+* **Descrição:** Pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e retorna uma planilha Excel `.xlsx` para download, com nome e telefone do responsável, outros telefones e dados básicos do lead. Resultados de pesquisa, inclusive parciais, são reutilizados do cache por até 24 horas para permitir refazer o download sem repetir chamadas pagas. Se a pesquisa de um lead falhar, a exportação continua e registra o erro na coluna "Status da pesquisa". Quando faltarem etapas obrigatórias, os dados válidos encontrados são incluídos e a pesquisa é marcada como parcial.
 * **Parâmetros:** `campaignId` (parâmetro de URL).
 * **Resposta de Sucesso (200 OK):**
   * Cabeçalho HTTP: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
