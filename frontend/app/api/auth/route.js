@@ -17,6 +17,15 @@ function authCookieOptions() {
   };
 }
 
+function clearAuthCookie(response) {
+  response.cookies.set(AUTH_COOKIE_NAME, '', {
+    ...authCookieOptions(),
+    expires: new Date(0),
+    maxAge: 0,
+  });
+  return response;
+}
+
 async function readBackendResponse(response) {
   const body = await response.json().catch(() => ({}));
   const message = body.detail?.message || body.message || 'Falha ao autenticar.';
@@ -76,7 +85,7 @@ export async function GET() {
     const { body, message } = await readBackendResponse(response);
     if (!response.ok) {
       const result = NextResponse.json({ success: false, message }, { status: response.status });
-      if (response.status === 401) result.cookies.delete(AUTH_COOKIE_NAME);
+      if (response.status === 401) clearAuthCookie(result);
       return result;
     }
     return NextResponse.json({ success: true, user: body.data });
@@ -91,6 +100,5 @@ export async function GET() {
 
 export async function DELETE() {
   const result = NextResponse.json({ success: true, message: 'Sessão encerrada com sucesso.' });
-  result.cookies.delete(AUTH_COOKIE_NAME);
-  return result;
+  return clearAuthCookie(result);
 }

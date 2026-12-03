@@ -1,12 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { AlertCircle, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { fetchApi } from '@/lib/api';
 
 export default function ChangePasswordPage() {
-  const router = useRouter();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -30,8 +28,14 @@ export default function ChangePasswordPage() {
           new_password: newPassword,
         }),
       });
-      await fetch('/api/auth', { method: 'DELETE' });
-      router.replace('/login?passwordChanged=1');
+      const logoutResponse = await fetch('/api/auth', {
+        method: 'DELETE',
+        cache: 'no-store',
+      });
+      if (!logoutResponse.ok) {
+        throw new Error('A senha foi alterada, mas não foi possível encerrar a sessão. Atualize a página para entrar novamente.');
+      }
+      window.location.replace('/login?passwordChanged=1');
     } catch (error) {
       setErrorMessage(error.message || 'Não foi possível alterar a senha.');
     } finally {
