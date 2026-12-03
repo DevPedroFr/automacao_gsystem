@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, patch
 
+from fastapi import HTTPException
 from openpyxl import load_workbook
 
 from app.api.leads import (
@@ -102,6 +103,7 @@ class CampaignWorkerTests(unittest.TestCase):
             "cargo": "Sócia",
             "telefone_diretor": {"numero": "(11) 98888-0000"},
             "outros_telefones": [{"numero": "(11) 3000-0000", "tipo": "central"}],
+            "etapas_feitas": ["B1"],
         },
     )
     def test_campaign_excel_includes_researched_contact_data(self, research_lead_mock):
@@ -135,6 +137,7 @@ class CampaignWorkerTests(unittest.TestCase):
                 "Cargo",
                 "Telefone do responsável",
                 "Outros telefones",
+                "Status da pesquisa",
             ],
         )
         self.assertTrue(all(cell.font.bold for cell in worksheet[1]))
@@ -146,10 +149,11 @@ class CampaignWorkerTests(unittest.TestCase):
         self.assertEqual(worksheet["F2"].value, "Sócia")
         self.assertEqual(worksheet["G2"].value, "(11) 98888-0000")
         self.assertEqual(worksheet["H2"].value, "(11) 3000-0000 (central)")
+        self.assertEqual(worksheet["I2"].value, "Parcial: etapas não confirmadas A1")
         self.assertEqual(worksheet.column_dimensions["B"].width, 70)
         self.assertTrue(worksheet["B2"].alignment.wrap_text)
         self.assertEqual(worksheet.freeze_panes, "A2")
-        self.assertEqual(worksheet.auto_filter.ref, "A1:H2")
+        self.assertEqual(worksheet.auto_filter.ref, "A1:I2")
         research_lead_mock.assert_awaited_once_with("lead-1", session, self.user)
 
     @patch("app.api.leads.asyncio.sleep", new_callable=AsyncMock)
@@ -160,15 +164,23 @@ class CampaignWorkerTests(unittest.TestCase):
         sleep_mock,
     ):
         research_lead_mock.side_effect = [
-            {"diretor": "Ana", "telefone_diretor": {}, "outros_telefones": []},
-            {"diretor": "Bruno", "telefone_diretor": {}, "outros_telefones": []},
+            {
+                "diretor": "Ana",
+                "telefone_diretor": {},
+                "outros_telefones": [],
+                "etapas_feitas": ["A1", "B1"],
+            },
+            HTTPException(
+                status_code=502,
+                detail={"message": "Claude não confirmou as etapas obrigatórias A1 e B1."},
+            ),
         ]
         session = FakeSession([
             SimpleNamespace(id="lead-1", name="Empresa A", address="", phone="", google_rating=None),
             SimpleNamespace(id="lead-2", name="Empresa B", address="", phone="", google_rating=None),
         ])
 
-        asyncio.run(export_leads_excel("campaign-id", session, CampaignWorkerTests.user))
+        response = asyncio.run(export_leads_excel("campaign-id", session, CampaignWorkerTests.user))
 
         self.assertEqual(
             research_lead_mock.await_args_list,
@@ -178,6 +190,20 @@ class CampaignWorkerTests(unittest.TestCase):
             ],
         )
         sleep_mock.assert_awaited_once_with(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
+
+        async def read_response():
+            chunks = [chunk async for chunk in response.body_iterator]
+            return b"".join(chunk for chunk in chunks if isinstance(chunk, bytes))
+
+        workbook = load_workbook(io.BytesIO(asyncio.run(read_response())))
+        worksheet = workbook.active
+        self.assertEqual(worksheet["E2"].value, "Ana")
+        self.assertEqual(worksheet["I2"].value, "Pesquisa concluída")
+        self.assertEqual(worksheet["A3"].value, "Empresa B")
+        self.assertEqual(
+            worksheet["I3"].value,
+            "Falha: Claude não confirmou as etapas obrigatórias A1 e B1.",
+        )
 
 
 if __name__ == "__main__":

@@ -375,9 +375,14 @@ class CompanyResearchIntegration:
         if (
             not isinstance(completed_steps, list)
             or any(not isinstance(step, str) or step not in valid_steps for step in completed_steps)
-            or not {"A1", "B1"}.issubset(completed_steps)
         ):
-            raise CompanyResearchError("Claude não confirmou as etapas obrigatórias A1 e B1.")
+            raise CompanyResearchError("Claude retornou uma lista de etapas inválida.")
+        missing_required_steps = {"A1", "B1"} - set(completed_steps)
+        if missing_required_steps:
+            logger.warning(
+                "Claude não confirmou as etapas obrigatórias %s; retornando os dados válidos encontrados",
+                ", ".join(sorted(missing_required_steps)),
+            )
 
         return {
             "empresa": company,

@@ -145,15 +145,18 @@ class CompanyResearchTests(unittest.TestCase):
         client_factory.return_value.messages.create.assert_called_once()
 
     @patch("app.integrations.company_research.anthropic.Anthropic")
-    def test_search_requires_mandatory_steps_in_structured_response(self, client_factory):
+    def test_search_returns_valid_data_when_mandatory_steps_are_not_confirmed(self, client_factory):
         payload = self._research_payload(etapas_feitas=["B1"])
         client_factory.return_value.messages.create.return_value = self._research_response(
             payload,
             ["https://example.com/cadastro", "https://example.com/contato"],
         )
 
-        with self.assertRaisesRegex(CompanyResearchError, "etapas obrigatórias"):
-            CompanyResearchIntegration("test-api-key").search_company("Empresa", "Endereço")
+        result = CompanyResearchIntegration("test-api-key").search_company("Empresa", "Endereço")
+
+        self.assertEqual(result["diretor"], "Ana Silva")
+        self.assertEqual(result["telefone_diretor"]["numero"], "(11) 99999-0000")
+        self.assertEqual(result["etapas_feitas"], ["B1"])
 
     @patch("app.integrations.company_research.anthropic.Anthropic")
     def test_search_rejects_a_source_not_found_in_search_results(self, client_factory):

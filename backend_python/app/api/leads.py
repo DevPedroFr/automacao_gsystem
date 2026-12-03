@@ -415,7 +415,13 @@ async def export_leads_excel(
     for index, lead in enumerate(leads):
         if index:
             await asyncio.sleep(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
-        research_results.append(await research_lead(lead.id, db, user))
+        try:
+            research_results.append((await research_lead(lead.id, db, user), None))
+        except HTTPException as err:
+            detail = err.detail
+            message = detail.get("message") if isinstance(detail, dict) else str(detail)
+            logger.warning("Pesquisa falhou durante a exportação do lead %s: %s", lead.id, message)
+            research_results.append((None, message))
 
     workbook = Workbook()
     worksheet = workbook.active
@@ -429,6 +435,7 @@ async def export_leads_excel(
         "Cargo",
         "Telefone do responsável",
         "Outros telefones",
+        "Status da pesquisa",
     ])
 
     header_fill = PatternFill(fill_type="solid", fgColor="16324F")
@@ -439,16 +446,26 @@ async def export_leads_excel(
         cell.font = header_font
         cell.alignment = header_alignment
 
-    for lead, research in zip(leads, research_results):
-        director_phone = research.get("telefone_diretor") or {}
-        other_phones = research.get("outros_telefones") or []
+    for lead, (research, research_error) in zip(leads, research_results):
+        director_phone = (research or {}).get("telefone_diretor") or {}
+        other_phones = (research or {}).get("outros_telefones") or []
+        missing_steps = {"A1", "B1"} - set((research or {}).get("etapas_feitas") or [])
+        if research_error:
+            research_status = f"Falha: {research_error}"
+        elif missing_steps:
+            research_status = (
+                "Parcial: etapas não confirmadas "
+                + ", ".join(sorted(missing_steps))
+            )
+        else:
+            research_status = "Pesquisa concluída"
         worksheet.append([
             lead.name or "",
             lead.address or "",
             lead.phone or "",
             lead.google_rating if lead.google_rating is not None else "",
-            research.get("diretor") or "",
-            research.get("cargo") or "",
+            (research or {}).get("diretor") or "",
+            (research or {}).get("cargo") or "",
             director_phone.get("numero") or "",
             "; ".join(
                 f"{phone.get('numero')} ({phone.get('tipo') or 'outro'})"
@@ -457,6 +474,7 @@ async def export_leads_excel(
                 for phone in other_phones
                 if isinstance(phone, dict) and phone.get("numero")
             ),
+            research_status,
         ])
 
     column_widths = {
@@ -468,6 +486,7 @@ async def export_leads_excel(
         "F": 30,
         "G": 25,
         "H": 45,
+        "I": 55,
     }
     for column, width in column_widths.items():
         worksheet.column_dimensions[column].width = width
