@@ -71,6 +71,69 @@ export async function POST(request) {
   }
 }
 
+export async function PATCH(request) {
+  const token = cookies().get(AUTH_COOKIE_NAME)?.value;
+  if (!token) {
+    return NextResponse.json(
+      { success: false, message: 'Sessão não encontrada. Entre novamente.' },
+      { status: 401 },
+    );
+  }
+  if (!API_BASE) {
+    return NextResponse.json(
+      { success: false, message: 'A URL da API não está configurada.' },
+      { status: 503 },
+    );
+  }
+
+  let credentials;
+  try {
+    credentials = await request.json();
+  } catch {
+    return NextResponse.json(
+      { success: false, message: 'Requisição inválida.' },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(credentials),
+      cache: 'no-store',
+    });
+    const { body, message } = await readBackendResponse(response);
+    if (!response.ok) {
+      const result = NextResponse.json(
+        { success: false, message },
+        { status: response.status },
+      );
+      if (response.status === 401) clearAuthCookie(result);
+      return result;
+    }
+    if (!body.access_token) {
+      return NextResponse.json(
+        { success: false, message: 'A API não retornou uma sessão atualizada.' },
+        { status: 502 },
+      );
+    }
+
+    const result = NextResponse.json({ success: true, data: body.data });
+    result.cookies.set(AUTH_COOKIE_NAME, body.access_token, authCookieOptions());
+    return result;
+  } catch (error) {
+    console.error('Erro ao atualizar a senha:', error);
+    return NextResponse.json(
+      { success: false, message: 'Não foi possível conectar ao serviço de autenticação.' },
+      { status: 502 },
+    );
+  }
+}
+
 export async function GET() {
   const token = cookies().get(AUTH_COOKIE_NAME)?.value;
   if (!token || !API_BASE) {

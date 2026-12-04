@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { AlertCircle, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { fetchApi } from '@/lib/api';
 
 export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -21,21 +20,20 @@ export default function ChangePasswordPage() {
 
     setSaving(true);
     try {
-      await fetchApi('/auth/change-password', {
-        method: 'POST',
+      const response = await fetch('/api/auth', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           current_password: currentPassword,
           new_password: newPassword,
         }),
-      });
-      const logoutResponse = await fetch('/api/auth', {
-        method: 'DELETE',
         cache: 'no-store',
       });
-      if (!logoutResponse.ok) {
-        throw new Error('A senha foi alterada, mas não foi possível encerrar a sessão. Atualize a página para entrar novamente.');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Não foi possível alterar a senha.');
       }
-      window.location.replace('/login?passwordChanged=1');
+      window.location.replace('/');
     } catch (error) {
       setErrorMessage(error.message || 'Não foi possível alterar a senha.');
     } finally {
@@ -105,7 +103,7 @@ export default function ChangePasswordPage() {
             />
           </label>
 
-          <p className="text-xs text-gray-500">Use pelo menos 12 caracteres. Você entrará novamente após salvar.</p>
+          <p className="text-xs text-gray-500">Use pelo menos 12 caracteres. Você continuará conectado após salvar.</p>
           <button
             type="submit"
             disabled={saving}

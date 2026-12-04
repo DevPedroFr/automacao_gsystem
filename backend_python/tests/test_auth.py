@@ -111,6 +111,12 @@ class AuthTests(unittest.TestCase):
                     ),
                     old_credentials_user,
                 )
+                refreshed_user = get_authenticated_user(
+                    HTTPAuthorizationCredentials(
+                        scheme="Bearer",
+                        credentials=updated["access_token"],
+                    )
+                )
                 with self.assertRaises(HTTPException) as error:
                     get_authenticated_user(
                         HTTPAuthorizationCredentials(
@@ -132,6 +138,8 @@ class AuthTests(unittest.TestCase):
                 )
 
         self.assertIn("Senha alterada", updated["data"]["message"])
+        self.assertFalse(refreshed_user.must_change_password)
+        self.assertEqual(refreshed_user.auth_version, 1)
         self.assertFalse(stored_user["must_change_password"])
         self.assertEqual(stored_user["auth_version"], 1)
         self.assertFalse(authenticated.must_change_password)

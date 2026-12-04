@@ -118,7 +118,17 @@ def change_password(
         save_users(users)
     except UserStoreError as err:
         raise HTTPException(status_code=503, detail={"message": str(err)}) from err
-    return {"data": {"message": "Senha alterada. Entre novamente com a nova senha."}}
+    access_token = create_access_token(
+        account["username"].strip(),
+        account["access_level"],
+        must_change_password=False,
+        auth_version=account["auth_version"],
+    )
+    return {
+        "data": {"message": "Senha alterada."},
+        "access_token": access_token,
+        "token_type": "bearer",
+    }
 
 
 @router.get(

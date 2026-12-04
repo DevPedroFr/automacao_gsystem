@@ -30,7 +30,7 @@ Quando o administrador definir uma senha temporária, o sistema solicitará que 
 3. Repita a nova senha para confirmar.
 4. Clique em **Salvar nova senha**.
 
-A nova senha deve ter pelo menos 12 caracteres. Após a alteração, faça o login novamente.
+A nova senha deve ter pelo menos 12 caracteres. Após a alteração, a sessão é atualizada e você continua conectado.
 
 ### Encerrar a sessão
 

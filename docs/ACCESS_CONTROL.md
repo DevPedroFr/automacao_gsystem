@@ -2,7 +2,7 @@
 
 ## Arquivo de usuários
 
-O arquivo ativo é definido por `USERS_FILE_PATH`; sem essa variável, o backend usa `backend_python/users.json`. Ele é lido sempre que alguém faz login. O formato é uma lista:
+O arquivo ativo é definido por `USERS_FILE_PATH`. No Docker, o caminho padrão é `/data/users.json`; em execução local, o backend usa `backend_python/users.json`. Ele é lido sempre que alguém faz login. O formato é uma lista:
 
 ```json
 [
@@ -28,7 +28,9 @@ As senhas não devem ser gravadas em texto puro. No diretório `backend_python`,
 
 ### Persistência em produção
 
-O filesystem do container pode ser recriado durante um deploy. Em produção, configure `USERS_FILE_PATH=/data/users.json` e monte um volume persistente do serviço do backend em `/data`. Copie os usuários atuais para esse volume antes de ativar a variável. Sem o volume persistente, uma recriação do container pode restaurar a senha temporária original e a exigência de troca.
+O filesystem do container pode ser recriado durante um deploy. Em produção, monte um volume persistente do serviço do backend em `/data`; o Dockerfile já define `USERS_FILE_PATH=/data/users.json` e inicializa esse arquivo uma única vez a partir da cópia da imagem. Ao ativar o volume pela primeira vez, copie para ele o arquivo de usuários atual antes do deploy, para preservar as senhas existentes. Sem um volume persistente, uma recriação do container pode restaurar a senha inicial da imagem e exigir a troca novamente.
+
+Após alterar uma senha temporária, a sessão é atualizada automaticamente; não é necessário sair e entrar de novo.
 
 ## Chave de sessão
 
