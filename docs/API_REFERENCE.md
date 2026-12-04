@@ -239,12 +239,12 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 * **Uso no Frontend:** Iniciado pelo botão “Pesquisar dados públicos” na ficha do lead ou pela ação de coletar dados dos leads selecionados na campanha.
 
 #### `GET /api/campaigns/:campaignId/leads/export`
-* **Descrição:** Pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e retorna uma planilha Excel `.xlsx` formatada com cinco colunas: nome, endereço, avaliação Google, diretor e telefone. Nome/cargo e até quatro telefones são consolidados em suas células, com cabeçalho destacado, bordas, quebra de texto, filtro e primeira linha congelada. Observações, falhas ou pesquisa parcial ficam como comentário na célula do diretor. Resultados de pesquisa, inclusive parciais, são reutilizados do cache por até 24 horas para permitir refazer o download sem repetir chamadas pagas. Se a pesquisa falhar ou ficar parcial, a exportação continua.
-* **Parâmetros:** `campaignId` (parâmetro de URL).
+* **Descrição:** Retorna uma planilha Excel `.xlsx`. Por padrão, pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e inclui nome, endereço, avaliação Google, diretor e telefone; resultados, inclusive parciais, são reutilizados do cache por até 24 horas. Se a pesquisa falhar ou ficar parcial, a exportação continua. Sem análise, exporta os campos básicos armazenados do lead sem chamar a IA.
+* **Parâmetros:** `campaignId` (parâmetro de URL); `include_analysis` (query opcional, padrão `true`; use `false` para exportar os dados brutos).
 * **Resposta de Sucesso (200 OK):**
   * Cabeçalho HTTP: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
-  * Corpo: Arquivo `.xlsx` com as colunas `Nome`, `Endereço`, `Avaliação Google`, `Diretor` e `Telefone`.
-* **Uso no Frontend:** Acionado pelo botão "Exportar Excel" na tela da campanha.
+  * Corpo: Arquivo `.xlsx`; com análise inclui `Nome`, `Endereço`, `Avaliação Google`, `Diretor` e `Telefone`; sem análise inclui `Nome`, `Categoria`, `Endereço`, `Cidade`, `Telefone`, `Site` e `Avaliação Google`.
+* **Uso no Frontend:** Acionado pelas opções de exportação na tela da campanha. O download é iniciado pelo navegador e pode continuar enquanto o usuário navega por outras telas.
 
 ---
 

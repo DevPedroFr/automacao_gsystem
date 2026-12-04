@@ -6,9 +6,10 @@ import { fetchApi } from '@/lib/api';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import NewCampaignModal from '@/components/campaigns/NewCampaignModal';
+import LeadExportMenu from '@/components/leads/LeadExportMenu';
 import { STATUS_CONFIG } from '@/lib/constants';
 import {
-  Rocket, Play, RotateCw, Pause, Trash2, Download, ExternalLink,
+  Rocket, Play, RotateCw, Pause, Trash2, ExternalLink,
   Plus, Search, Filter, Sparkles, CheckCircle2, AlertCircle, Clock,
   MapPin, Users, LayoutGrid, List, RefreshCw
 } from 'lucide-react';
@@ -185,28 +186,6 @@ export default function CampaignsPage() {
         type: 'error',
         message: err.message || 'Não foi possível excluir a campanha.',
       });
-    } finally {
-      setActionLoading((prev) => ({ ...prev, [campaignId]: null }));
-    }
-  };
-
-  // Ação: Exportar leads em Excel
-  const handleExportExcel = async (campaignId, niche, e) => {
-    if (e) e.stopPropagation();
-    try {
-      setActionLoading((prev) => ({ ...prev, [campaignId]: 'exporting' }));
-      const csvData = await fetchApi(`/campaigns/${campaignId}/leads/export`);
-      const url = URL.createObjectURL(csvData);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `leads_${niche || 'campanha'}_${campaignId}.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) {
-      console.error('Erro ao exportar Excel:', err);
-      alert(err.message || 'Não foi possível exportar a planilha.');
     } finally {
       setActionLoading((prev) => ({ ...prev, [campaignId]: null }));
     }
@@ -599,15 +578,7 @@ export default function CampaignsPage() {
                       <ExternalLink size={12} className="text-gray-400" />
                     </button>
 
-                    {/* Botão Exportar Excel */}
-                    <button
-                      onClick={(e) => handleExportExcel(camp.id, camp.niche, e)}
-                      disabled={actLoading === 'exporting'}
-                      className="p-2 bg-gray-800/80 hover:bg-gray-700 text-gray-400 hover:text-white border border-gray-700/80 rounded-xl text-xs transition-all"
-                      title="Exportar leads em Excel"
-                    >
-                      <Download size={14} />
-                    </button>
+                    <LeadExportMenu campaignId={camp.id} compact />
 
                     {/* Botão Excluir */}
                     <button
@@ -695,13 +666,7 @@ export default function CampaignsPage() {
                             <ExternalLink size={14} />
                           </button>
 
-                          <button
-                            onClick={(e) => handleExportExcel(camp.id, camp.niche, e)}
-                            className="p-1.5 bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white border border-gray-700 rounded-lg text-xs"
-                            title="Exportar Excel"
-                          >
-                            <Download size={14} />
-                          </button>
+                          <LeadExportMenu campaignId={camp.id} compact />
 
                           <button
                             onClick={(e) => handleDeleteCampaign(camp.id, camp.niche, e)}

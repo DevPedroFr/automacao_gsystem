@@ -156,6 +156,49 @@ class CampaignWorkerTests(unittest.TestCase):
         self.assertEqual(worksheet.auto_filter.ref, "A1:E2")
         research_lead_mock.assert_awaited_once_with("lead-1", session, self.user)
 
+    @patch("app.api.leads.research_lead", new_callable=AsyncMock)
+    def test_campaign_excel_without_analysis_exports_raw_lead_data(self, research_lead_mock):
+        session = FakeSession([
+            SimpleNamespace(
+                id="lead-1",
+                name="Clínica Exemplo",
+                category="Odontologia",
+                address="Rua Central, Campinas",
+                city="Campinas",
+                phone="(19) 99999-0000",
+                website="https://example.com",
+                google_rating=4.7,
+            )
+        ])
+        response = asyncio.run(
+            export_leads_excel("campaign-id", session, self.user, include_analysis=False)
+        )
+
+        async def read_response():
+            chunks = [chunk async for chunk in response.body_iterator]
+            return b"".join(chunk for chunk in chunks if isinstance(chunk, bytes))
+
+        workbook = load_workbook(io.BytesIO(asyncio.run(read_response())))
+        worksheet = workbook.active
+
+        self.assertEqual(
+            [cell.value for cell in worksheet[1]],
+            ["Nome", "Categoria", "Endereço", "Cidade", "Telefone", "Site", "Avaliação Google"],
+        )
+        self.assertEqual(
+            [cell.value for cell in worksheet[2]],
+            [
+                "Clínica Exemplo",
+                "Odontologia",
+                "Rua Central, Campinas",
+                "Campinas",
+                "(19) 99999-0000",
+                "https://example.com",
+                4.7,
+            ],
+        )
+        research_lead_mock.assert_not_awaited()
+
     @patch("app.api.leads.asyncio.sleep", new_callable=AsyncMock)
     @patch("app.api.leads.research_lead", new_callable=AsyncMock)
     def test_campaign_excel_researches_leads_sequentially_with_an_interval(

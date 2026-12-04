@@ -452,8 +452,9 @@ async def export_leads_excel(
     campaign_id: str,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
+    include_analysis: bool = True,
 ):
-    """GET /api/campaigns/:campaignId/leads/export — Gera arquivo Excel dos leads."""
+    """Gera uma planilha Excel com dados básicos e, opcionalmente, análise da IA."""
     get_accessible_campaign(db, campaign_id, user)
 
     leads = (
@@ -467,27 +468,29 @@ async def export_leads_excel(
     )
 
     research_results = []
-    for index, lead in enumerate(leads):
-        if index:
-            await asyncio.sleep(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
-        try:
-            research_results.append((await research_lead(lead.id, db, user), None))
-        except HTTPException as err:
-            detail = err.detail
-            message = detail.get("message") if isinstance(detail, dict) else str(detail)
-            logger.warning("Pesquisa falhou durante a exportação do lead %s: %s", lead.id, message)
-            research_results.append((None, message))
+    if include_analysis:
+        for index, lead in enumerate(leads):
+            if index:
+                await asyncio.sleep(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
+            try:
+                research_results.append((await research_lead(lead.id, db, user), None))
+            except HTTPException as err:
+                detail = err.detail
+                message = detail.get("message") if isinstance(detail, dict) else str(detail)
+                logger.warning("Pesquisa falhou durante a exportação do lead %s: %s", lead.id, message)
+                research_results.append((None, message))
+    else:
+        research_results = [(None, None)] * len(leads)
 
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "Leads"
-    worksheet.append([
-        "Nome",
-        "Endereço",
-        "Avaliação Google",
-        "Diretor",
-        "Telefone",
-    ])
+    headers = (
+        ["Nome", "Endereço", "Avaliação Google", "Diretor", "Telefone"]
+        if include_analysis
+        else ["Nome", "Categoria", "Endereço", "Cidade", "Telefone", "Site", "Avaliação Google"]
+    )
+    worksheet.append(headers)
 
     header_fill = PatternFill(fill_type="solid", fgColor="16324F")
     header_font = Font(bold=True, color="FFFFFF", size=12)
@@ -507,42 +510,49 @@ async def export_leads_excel(
 
     for lead, (research, research_error) in zip(leads, research_results):
         research = research or {}
-        director = _spreadsheet_director(research)
-        phone_value = _spreadsheet_phones(lead, research)
-        worksheet.append([
-            lead.name or "",
-            lead.address or "",
-            lead.google_rating if lead.google_rating is not None else "",
-            director,
-            phone_value,
-        ])
-        director_cell = worksheet.cell(row=worksheet.max_row, column=4)
-        completed_steps = set(research.get("etapas_feitas") or [])
-        required_steps = {"A1"}
-        if research.get("cnpj"):
-            required_steps.add("B1")
-        missing_steps = required_steps - completed_steps
-        comments = []
-        observation = research.get("observacao")
-        if isinstance(observation, str) and observation.strip():
-            comments.append(observation.strip())
-        if research_error:
-            comments.append(f"Falha na pesquisa: {research_error}")
-        elif missing_steps:
-            comments.append(
-                "Pesquisa parcial: etapas não confirmadas "
-                + ", ".join(sorted(missing_steps))
-            )
-        if comments:
-            director_cell.comment = Comment("\n".join(comments), "Sistema")
+        if include_analysis:
+            worksheet.append([
+                lead.name or "",
+                lead.address or "",
+                lead.google_rating if lead.google_rating is not None else "",
+                _spreadsheet_director(research),
+                _spreadsheet_phones(lead, research),
+            ])
+            director_cell = worksheet.cell(row=worksheet.max_row, column=4)
+            completed_steps = set(research.get("etapas_feitas") or [])
+            required_steps = {"A1"}
+            if research.get("cnpj"):
+                required_steps.add("B1")
+            missing_steps = required_steps - completed_steps
+            comments = []
+            observation = research.get("observacao")
+            if isinstance(observation, str) and observation.strip():
+                comments.append(observation.strip())
+            if research_error:
+                comments.append(f"Falha na pesquisa: {research_error}")
+            elif missing_steps:
+                comments.append(
+                    "Pesquisa parcial: etapas não confirmadas "
+                    + ", ".join(sorted(missing_steps))
+                )
+            if comments:
+                director_cell.comment = Comment("\n".join(comments), "Sistema")
+        else:
+            worksheet.append([
+                lead.name or "",
+                lead.category or "",
+                lead.address or "",
+                lead.city or "",
+                lead.phone or "",
+                lead.website or "",
+                lead.google_rating if lead.google_rating is not None else "",
+            ])
 
-    column_widths = {
-        "A": 38,
-        "B": 52,
-        "C": 18,
-        "D": 46,
-        "E": 44,
-    }
+    column_widths = (
+        {"A": 38, "B": 52, "C": 18, "D": 46, "E": 44}
+        if include_analysis
+        else {"A": 38, "B": 28, "C": 52, "D": 24, "E": 24, "F": 45, "G": 18}
+    )
     for column, width in column_widths.items():
         worksheet.column_dimensions[column].width = width
 
@@ -551,7 +561,7 @@ async def export_leads_excel(
             cell.border = cell_border
             cell.font = Font(name="Calibri", size=11)
             cell.alignment = Alignment(
-                horizontal="center" if cell.column == 3 else "left",
+                horizontal="center" if cell.column == (3 if include_analysis else 7) else "left",
                 vertical="center",
                 wrap_text=True,
             )
@@ -565,7 +575,7 @@ async def export_leads_excel(
             ))
         row_height = min(max(max(row_lines, default=1), 1) * 20, 409)
         worksheet.row_dimensions[row[0].row].height = row_height
-        row[2].number_format = "0.0"
+        row[2 if include_analysis else 6].number_format = "0.0"
 
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions

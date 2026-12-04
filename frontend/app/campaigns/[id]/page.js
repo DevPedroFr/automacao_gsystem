@@ -7,6 +7,7 @@ import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import LeadTable from '@/components/leads/LeadTable';
+import LeadExportMenu from '@/components/leads/LeadExportMenu';
 import CompanyResearchDetails from '@/components/leads/CompanyResearchDetails';
 import { STATUS_CONFIG } from '@/lib/constants';
 import { CircleStop, Play, RotateCw, ChevronLeft } from 'lucide-react';
@@ -19,7 +20,6 @@ export default function CampaignDetailPage() {
   const [campaign, setCampaign] = useState(null);
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [exporting, setExporting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [activating, setActivating] = useState(false);
   const [addingLeadId, setAddingLeadId] = useState(null);
@@ -112,26 +112,6 @@ export default function CampaignDetailPage() {
       window.alert(err.message || 'Não foi possível parar a campanha.');
     } finally {
       setCancelling(false);
-    }
-  };
-
-  const handleExportExcel = async () => {
-    try {
-      setExporting(true);
-      const csvData = await fetchApi(`/campaigns/${campaignId}/leads/export`);
-      const url = URL.createObjectURL(csvData);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `leads_${campaign?.niche || 'campanha'}_${campaignId}.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) {
-      console.error('Erro ao exportar Excel:', err);
-      window.alert(err.message || 'Não foi possível exportar a planilha.');
-    } finally {
-      setExporting(false);
     }
   };
 
@@ -271,9 +251,7 @@ export default function CampaignDetailPage() {
               <span>{activating ? 'Ativando...' : '⚡ Ativar / Reexecutar Radar'}</span>
             </button>
           )}
-          <Button variant="secondary" onClick={handleExportExcel} loading={exporting} disabled={!leads.length}>
-            📥 Exportar Excel
-          </Button>
+          <LeadExportMenu campaignId={campaignId} disabled={!leads.length} />
         </div>
       </div>
 
