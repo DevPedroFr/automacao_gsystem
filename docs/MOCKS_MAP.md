@@ -35,7 +35,7 @@ Esta documentação descreve o mapeamento completo dos mocks utilizados no MVP d
 
 ### 4. Diagnóstico Analítico e E-mail (IA)
 * **Arquivo do mock:** [`aiService.js`](file:///c:/Users/55119/OneDrive/Documentos/AUTOMA%C3%87%C3%83O%20DE%20DIAGNOSTICO/backend/src/services/aiService.js)
-* **Comportamento no MVP:** Ele não chama APIs como OpenAI ou Anthropic. Em vez disso, o mock lê os dados do lead em banco e monta as strings de diagnóstico condicionalmente:
+* **Comportamento no MVP:** O modo local não chama serviços externos de IA. Em vez disso, o mock lê os dados do lead em banco e monta as strings de diagnóstico condicionalmente:
   * Se o lead não possui site, gera um parágrafo detalhando o impacto de não ter uma landing page própria.
   * Se o lead tem site lento (PageSpeed < 50), gera um diagnóstico detalhando o abandono de usuários mobile em razão do LCP alto.
   * Se possui reputação local excelente (avaliação >= 4.0), mas baixa maturidade digital (DMS < 40), infere que há uma desconexão evidente entre a qualidade do atendimento presencial e a atração online.

@@ -1,6 +1,6 @@
 # Automação GP - Backend Python (Integrações com APIs Externas & SOLID)
 
-Estrutura de backend Python desenvolvida seguindo os princípios **SOLID** para conectar todas as APIs externas descritas na arquitetura da automação 24/7 (Google Places, PageSpeed, SSL/WHOIS, Meta Graph, Anthropic Claude AI e Google Stitch).
+Estrutura de backend Python desenvolvida seguindo os princípios **SOLID** para conectar as integrações da automação (Google Places, PageSpeed, SSL/WHOIS, Meta Graph, Gemini e Google Stitch).
 
 ---
 
@@ -31,7 +31,7 @@ backend_python/
 │   │   ├── pagespeed.py                # [Etapa 2] Google PageSpeed Insights API
 │   │   ├── domain_checker.py           # [Etapa 2] Verificação nativa Python (SSL, Socket, WHOIS, DNS)
 │   │   ├── instagram.py                # [Etapa 2] Meta Graph API (Instagram Business) + RapidAPI Fallback
-│   │   ├── claude_ai.py                # [Etapa 3 & 4] Anthropic Claude API (Modelo Haiku 4.5)
+│   │   ├── gemini_ai.py                # [Etapa 3 & 4] Gemini API com fallback local
 │   │   └── stitch.py                   # [Etapa 5] Google Stitch API / SDK Client
 │   │
 │   ├── services/                       # Camada de Serviços Orquestradores (Injeção de Dependências)
@@ -69,9 +69,7 @@ cp .env.example .env
 
 A busca de leads exige `GOOGLE_PLACES_API_KEY` no `.env`. O backend contabiliza cada chamada ao Google Places em um limite mensal fixo de 1.000 (mês UTC), alerta no log ao atingir 80% e bloqueia novas chamadas quando a cota acaba. O consumo e os alertas ficam disponíveis para diretoria em `GET /api/settings/google-places-usage`. Cada busca também é limitada a 30 leads.
 
-A pesquisa empresarial usa uma única chamada por empresa, sempre com `claude-haiku-5-5`, esforço alto e `max_tokens=16000`. O roteiro busca primeiro identificar a empresa e depois prioriza encontrar o telefone direto do dono/diretor. A chamada permite até 10 buscas e 3 aberturas de página, com até 15.000 tokens de conteúdo por página. A resposta contém `empresa`, `cnpj`, `diretor`, `cargo`, `telefone_diretor`, `confianca`, `email_diretor`, `outros_telefones` e `etapas_feitas`.
-
-Além de `ANTHROPIC_API_KEY`, as capacidades Web Search e Web Fetch precisam estar habilitadas para a organização no [Claude Console, em Settings > Capabilities](https://platform.claude.com/settings/capabilities). Isso não exige configurar um agente Claude separado. Se alguma capacidade estiver desabilitada, a Anthropic rejeita a pesquisa com HTTP 400; o backend repassa a mensagem detalhada do provedor.
+Os diagnósticos usam a API Gemini quando `GEMINI_API_KEY` está configurada; sem a chave, o serviço mantém o processamento local. A exportação de leads produz uma planilha Excel com os dados armazenados, sem pesquisa externa.
 
 ### Contas e senhas
 

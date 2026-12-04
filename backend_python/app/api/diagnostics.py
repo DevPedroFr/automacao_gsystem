@@ -1,5 +1,5 @@
 """
-Router /api/leads/:leadId/diagnostic — Geração e consulta de diagnósticos via Claude AI.
+Router /api/leads/:leadId/diagnostic — Geração e consulta de diagnósticos via Gemini AI.
 Porta fiel das rotas do backend Node.js (routes/diagnostics.js).
 """
 import uuid
@@ -11,10 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.db.database import get_db
 from app.db.models import Lead, Diagnostic
-from app.integrations.claude_ai import ClaudeAIIntegration
 from app.integrations.gemini_ai import GeminiAIIntegration
 from app.models.triage import FullTriageReport
 from app.models.lead import LeadResult
@@ -205,10 +203,7 @@ async def generate_diagnostic(
             needs_new_website=not bool(lead.website) or (lead.pagespeed_score or 100) < 50,
         )
 
-        if settings.GEMINI_API_KEY or settings.AI_PROVIDER == "gemini":
-            ai_client = GeminiAIIntegration()
-        else:
-            ai_client = ClaudeAIIntegration()
+        ai_client = GeminiAIIntegration()
             
         diag_service = DiagnosisService(llm=ai_client)
         diagnosis_res, stitch_prompt_res = await diag_service.run_diagnosis_and_prompt(report)
@@ -710,7 +705,7 @@ TOTAL DE FOTOS NA PASTA 'imagens/': {img_count}
 COMO UTILIZAR ESTE PACOTE FORA DA AUTOMAÇÃO (Stitch / Lovable / Cursor / v0):
 --------------------------------------------------------------------------------
 1. Abra o arquivo 'prompt_para_desenvolvimento.txt' contido neste ZIP e copie todo o seu conteúdo.
-2. Acesse a plataforma de desenvolvimento desejada (Google Stitch, Lovable, Cursor, Bolt, ChatGPT, Claude, etc).
+2. Acesse a plataforma de desenvolvimento desejada (Google Stitch, Lovable, Cursor, Bolt, ChatGPT, Gemini, etc).
 3. Cole o prompt e ANEXE as imagens da pasta 'imagens/' diretamente na mensagem/prompt.
 4. A IA utilizará as fotos reais da empresa (fachada, ambientes, equipamentos) na construção da Landing Page, garantindo máxima autoridade e conversão.
 

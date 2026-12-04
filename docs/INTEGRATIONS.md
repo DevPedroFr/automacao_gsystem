@@ -32,9 +32,6 @@ PAGESPEED_PROVIDER=mock
 # Valores válidos: mock | basic
 SOCIAL_PROVIDER=mock
 
-# Configuração de Geração de Diagnóstico
-# Valores válidos: mock | gemini
-AI_PROVIDER=mock
 ```
 
 Ao iniciar o servidor, o console logs exibirá qual adapter está carregado para cada serviço:
@@ -42,7 +39,6 @@ Ao iniciar o servidor, o console logs exibirá qual adapter está carregado para
 🔌 Lead Provider carregado: MOCK
 🔌 PageSpeed Provider carregado: MOCK
 🔌 Social Provider carregado: MOCK
-🔌 AI Provider carregado: MOCK
 ```
 
 ---
@@ -61,5 +57,5 @@ Ao iniciar o servidor, o console logs exibirá qual adapter está carregado para
 ### 3. Social (`SOCIAL_PROVIDER`)
 * **`basic`:** (Esqueleto) Prepared para extrair links do Facebook/Instagram do website do lead ou de enriquecedores sociais.
 
-### 4. AI (`AI_PROVIDER`)
-* **`gemini`:** (Esqueleto) Prepared para receber as chaves e estruturar o payload com o SDK oficial da API do Gemini (`@google/generative-ai`), processando prompts de diagnóstico em formato JSON.
+### 4. Gemini
+* **`GEMINI_API_KEY`:** Habilita a integração Gemini para diagnósticos; sem a chave, o backend usa o processamento local.

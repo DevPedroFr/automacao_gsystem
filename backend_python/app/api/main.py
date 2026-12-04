@@ -33,7 +33,7 @@ app = FastAPI(
     description=(
         "Backend unificado de Automação GP. "
         "Integra Google Places API, PageSpeed, SSL/DNS, Meta Graph (Instagram), "
-        "Claude AI (Haiku) e Google Stitch para triagem e geração de sites."
+        "Gemini AI e Google Stitch para triagem e geração de sites."
     ),
     version="2.0.0",
     redirect_slashes=False,  # Evita redirect 307 que bloqueia CORS no browser
@@ -80,8 +80,8 @@ async def root():
         "stages_configured": [
             "1. Lead Search (Google Places API New)",
             "2. Digital Triage (PageSpeed + SSL/DNS + Meta Instagram)",
-            "3. Diagnosis (Claude AI Haiku)",
-            "4. Stitch Prompt Generation (Claude AI)",
+            "3. Diagnosis (Gemini AI or local fallback)",
+            "4. Stitch Prompt Generation (Gemini AI or local fallback)",
             "5. Site Generation (Google Stitch API)",
         ],
     }

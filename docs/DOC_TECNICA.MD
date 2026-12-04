@@ -28,7 +28,7 @@ Cada escolha de stack e de API abaixo existe para sustentar esse fluxo dentro do
 
 ```
 Busca de leads → Triagem digital → Diagnóstico/Recomendações → Prompt Stitch → Geração do site
-   (Places API)      (site/IG/SSL)         (Claude API)         (Claude API)     (Stitch API)
+   (Places API)      (site/IG/SSL)         (Gemini/fallback)    (Gemini/fallback) (Stitch API)
 ```
 
 ---
@@ -55,8 +55,8 @@ Busca de leads → Triagem digital → Diagnóstico/Recomendações → Prompt S
 | 2. Triagem — site | Google PageSpeed Insights API | Gratuita, mede velocidade, SEO básico e mobile-friendliness — dado objetivo para embasar a recomendação, sem custo de API. | Gratuito (até 25 mil req/dia) |
 | 2. Triagem — SSL/domínio | Verificação própria em Python (`ssl`, `socket`, `whois`) | Não depende de terceiros, roda na própria VPS, sem custo por chamada. | Gratuito |
 | 2. Triagem — Instagram | Meta Graph API (Business Discovery) + fallback pago (ex. ScrapeCreators/RapidAPI) | Business Discovery é oficial e gratuita, mas só alcança perfis Business/Creator; o fallback cobre os demais perfis sem violar limites da Meta. | Gratuito (oficial) + US$ 0,003–0,01/perfil (fallback) |
-| 3. Diagnóstico e recomendações | Claude API (Anthropic) — Haiku 4.5 | Custo baixo por lead, adequado para classificação/resumo em lote a partir dos dados já coletados. | US$ 1,00/MTok entrada, US$ 5,00/MTok saída |
-| 4. Prompt para o site | Claude API (mesmo modelo) | Reaproveita a mesma triagem para gerar um prompt estruturado para o Stitch, sem custo adicional relevante. | Incluso no item acima |
+| 3. Diagnóstico e recomendações | Gemini API, com processamento local sem chave | Gera recomendações a partir dos dados já coletados, mantendo fallback local. | Conforme o modelo e uso configurados |
+| 4. Prompt para o site | Gemini API, com processamento local sem chave | Reaproveita a triagem para gerar um prompt estruturado para o Stitch. | Conforme o modelo e uso configurados |
 | 5. Geração do site | Google Stitch API/SDK oficial | Único serviço com API oficial hoje para gerar UI/site a partir de prompt; gratuito enquanto estiver em beta (Google Labs). | Gratuito hoje — **sem plano pago definido** |
 
 > Valores levantados em julho/2026; APIs de terceiros reajustam sem aviso prévio — revisão recomendada a cada 3–6 meses (conforme cláusula 16 do acordo).
@@ -72,7 +72,7 @@ A arquitetura acima foi desenhada para cobrir, ponto a ponto, as obrigações t�
 - **Conexões com APIs aprovadas e fallbacks autorizados** → cada etapa tem uma API primária gratuita/barata e, quando necessário, um fallback pago explicitamente sinalizado (Instagram e, potencialmente, Stitch).
 - **Validações, tratamento de erros, logs, prevenção de duplicidades** → responsabilidade coberta pelo desenho do PostgreSQL com constraints e pela camada de filas (retry/erro no Celery).
 - **Apoio ao deploy e configuração da VPS/EasyPanel** → Docker + EasyPanel escolhidos justamente por permitir deploy contínuo simples a partir do Git compartilhado.
-- **Alertas de orçamento** → todas as APIs pagas (Instagram fallback, Claude API, e Stitch caso monetize) devem ter budget alert configurado no provedor antes de produção — mitigação direta do risco de loop/bug gerar custo descontrolado.
+- **Alertas de orçamento** → APIs pagas (Instagram fallback e Stitch caso monetize) devem ter budget alert configurado no provedor antes de produção — mitigação direta do risco de loop/bug gerar custo descontrolado.
 - **Comunicação de riscos e mudanças de custo** → riscos técnicos já mapeados na seção 5 abaixo, para acompanhamento contínuo nas reuniões semanais.
 
 ---
@@ -82,7 +82,7 @@ A arquitetura acima foi desenhada para cobrir, ponto a ponto, as obrigações t�
 - **Google Stitch**: gratuito apenas em fase beta, sem SLA e sem plano pago anunciado — maior risco de custo futuro do projeto.
 - **Instagram**: não existe API oficial para qualquer perfil público; Business Discovery cobre só contas Business/Creator, exigindo fallback pago para cobertura completa.
 - **Google Places API**: cobrança por campo solicitado (SKU) — pedir apenas os campos essenciais evita faixas de preço mais caras.
-- **Dependência de serviços externos** (Google Stitch, Google Places, Meta, Anthropic, provedores de scraping): qualquer um pode mudar preço, limite ou disponibilidade sem aviso — mitigação via fallback, redução de escopo ou substituição de ferramenta, decidida em conjunto.
+- **Dependência de serviços externos** (Google Stitch, Google Places, Meta, provedores de scraping): qualquer um pode mudar preço, limite ou disponibilidade sem aviso — mitigação via fallback, redução de escopo ou substituição de ferramenta, decidida em conjunto.
 
 ---
 
@@ -98,7 +98,7 @@ A arquitetura acima foi desenhada para cobrir, ponto a ponto, as obrigações t�
 
 ## 7. Próximos passos técnicos
 
-- [ ] Criar contas e chaves de API (Google Cloud, Meta Developers, Anthropic Console, Stitch)
+- [ ] Criar contas e chaves de API (Google Cloud, Meta Developers, Gemini, Stitch)
 - [ ] Provisionar VPS e instalar EasyPanel
 - [ ] Implementar busca + triagem (etapas 1 e 2) e validar qualidade dos dados
 - [ ] Plugar geração de recomendações e fluxo do Stitch

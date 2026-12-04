@@ -82,8 +82,6 @@ class Lead(Base):
 
     # Status interno e rastreamento
     in_crm = Column(Boolean, nullable=False, default=False, server_default="false")
-    company_research_data = Column(Text, nullable=True)
-    company_research_updated_at = Column(DateTime, nullable=True)
     commercial_status = Column(String, default="new")
     tenant_id = Column(String(32), nullable=False, default="g_system", server_default="g_system", index=True)
     source_provider = Column(String, default="google_places")
@@ -147,7 +145,7 @@ class ApiCallLog(Base):
     __tablename__ = "api_call_logs"
 
     id = Column(String, primary_key=True, default=_uuid)
-    provider = Column(String, nullable=False)       # google_places | pagespeed | meta | claude
+    provider = Column(String, nullable=False)       # google_places | pagespeed | meta
     service_type = Column(String, nullable=False)   # search | pagespeed | instagram | diagnosis
     endpoint = Column(String, nullable=False)
     status_code = Column(Integer, nullable=True)

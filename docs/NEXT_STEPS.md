@@ -10,7 +10,7 @@ A ordem recomendada prioriza integrações gratuitas e com menor complexidade de
 
 ```mermaid
 graph TD
-    Step1[1. Google PageSpeed Insights API] --> Step2[2. OpenAI / Anthropic API]
+    Step1[1. Google PageSpeed Insights API] --> Step2[2. Gemini API or local fallback]
     Step2 --> Step3[3. Apify Google Maps Scraper]
     Step3 --> Step4[4. Enriquecimento de Mídias Sociais]
 ```
@@ -19,8 +19,8 @@ graph TD
 * **Por que começar por aqui:** É uma API gratuita (dentro de limites generosos), altamente confiável, de simples requisição HTTP GET e com retorno de dados imediato em formato JSON padronizado.
 * **Complexidade:** Baixa.
 
-### 2. OpenAI / Anthropic API (Serviço de Diagnóstico)
-* **Por que integrar em segundo:** O diagnóstico consultivo por IA é o maior diferencial comercial do sistema. A integração consiste em formular um prompt estruturado (system + user) e requisitar o retorno no formato JSON (*JSON Mode* ou *Structured Outputs*) para bater com os mesmos atributos de resposta do mock atual.
+### 2. Gemini API (Serviço de Diagnóstico)
+* **Estado atual:** O sistema usa Gemini quando configurado e mantém processamento local como fallback para diagnóstico.
 * **Complexidade:** Média.
 
 ### 3. Apify Google Maps Scraper (Varredura de Empresas)

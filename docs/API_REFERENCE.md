@@ -16,7 +16,6 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
 | **GET** | `/api/campaigns/:id/stats` | Estatísticas acumuladas da campanha. |
 | **GET** | `/api/campaigns/:campaignId/leads` | Lista leads da campanha com filtros e ordenação. |
 | **GET** | `/api/leads/:id` | Detalhes de um lead (incluindo diagnóstico se houver). |
-| **POST** | `/api/leads/:id/research` | Pesquisa dados públicos da empresa com Claude e retorna fontes. |
 | **GET** | `/api/leads` | Lista leads do CRM; aceita `tenant_id` para filtrar a empresa (Diretoria). |
 | **GET** | `/api/leads/:id/records` | Lista o histórico de registros e usuários responsáveis por um lead. |
 | **POST** | `/api/leads/:id/records` | Adiciona uma anotação ao histórico do lead. |
@@ -201,50 +200,13 @@ Todas as respostas JSON bem-sucedidas são envelopadas em um objeto `{ data: ...
   ```
 * **Uso no Frontend:** Chamado pela tela de detalhe de lead (`app/leads/[id]/page.js`) para alimentar os cards de PageSpeed, Google Rating, e Core Web Vitals.
 
-#### `POST /api/leads/:id/research`
-* **Descrição:** Pesquisa dados públicos para qualificação comercial com Claude, usando web search e web fetch.
-* **Pré-requisito:** `ANTHROPIC_API_KEY` configurada no backend e Web Search e Web Fetch habilitados para a organização em [Claude Console > Settings > Capabilities](https://platform.claude.com/settings/capabilities); não é necessário configurar um agente separado. O modelo é fixo em `claude-haiku-5-5`.
-* **Escopo:** Uma empresa por chamada. A pesquisa prioriza identificar telefone direto do dono/diretor usando fontes públicas; não usa busca de pessoa física, consulta de CPF ou dados vazados. Números de central são separados dos diretos.
-* **Acionamento e consumo:** A pesquisa começa após solicitação explícita na ficha do lead ou seleção de leads na campanha. Cada empresa usa `claude-haiku-5-5`, esforço alto, até 20.000 tokens por resposta, no máximo 15 buscas e 4 páginas abertas (até 20.000 tokens por página). Respostas pausadas são continuadas até a conclusão. Resultados são reutilizados por 24 horas para evitar chamadas pagas repetidas.
-* **Erro do provedor:** Se Web Search ou Web Fetch estiver desativado na organização, a Anthropic responde HTTP 400. O backend retorna a mensagem detalhada recebida para facilitar a correção da configuração.
-* **Resposta de Sucesso (200 OK):** O corpo contém exatamente os campos abaixo. As fontes associadas a telefones são URLs encontradas nos resultados consultados.
-  ```json
-  {
-    "empresa": "Empresa Exemplo",
-    "cnpj": "12.345.678/0001-90",
-    "razao_social": "EMPRESA EXEMPLO LTDA",
-    "diretor": "Ana Silva",
-    "cargo": "Sócio-Administrador",
-    "confianca_nome": "alta",
-    "telefone_diretor": {
-      "numero": "(11) 99999-0000",
-      "evidencia": "1: cadastro MEI com telefone da titular",
-      "fonte": "https://example.com/cadastro"
-    },
-    "confianca": "alta",
-    "email_diretor": null,
-    "diretor_planilha": "Ana Silva (Sócio-Administrador)",
-    "telefone_planilha": "(11) 99999-0000 [CNPJ] / (11) 3000-0000",
-    "observacao": null,
-    "outros_telefones": [
-      {
-        "numero": "(11) 3000-0000",
-        "tipo": "central",
-        "fonte": "https://example.com/contato"
-      }
-    ],
-    "etapas_feitas": ["A1", "A2", "B1", "B2", "B3"]
-  }
-  ```
-* **Uso no Frontend:** Iniciado pelo botão “Pesquisar dados públicos” na ficha do lead ou pela ação de coletar dados dos leads selecionados na campanha.
-
 #### `GET /api/campaigns/:campaignId/leads/export`
-* **Descrição:** Retorna uma planilha Excel `.xlsx`. Por padrão, pesquisa os dados públicos de cada lead sequencialmente (com intervalo de 2 segundos entre as consultas) e inclui nome, endereço, avaliação Google, diretor e telefone; resultados, inclusive parciais, são reutilizados do cache por até 24 horas. Se a pesquisa falhar ou ficar parcial, a exportação continua. Sem análise, exporta os campos básicos armazenados do lead sem chamar a IA.
-* **Parâmetros:** `campaignId` (parâmetro de URL); `include_analysis` (query opcional, padrão `true`; use `false` para exportar os dados brutos).
+* **Descrição:** Retorna uma planilha Excel `.xlsx` com os dados armazenados dos leads, sem pesquisa externa ou análise de IA.
+* **Parâmetros:** `campaignId` (parâmetro de URL).
 * **Resposta de Sucesso (200 OK):**
   * Cabeçalho HTTP: `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
-  * Corpo: Arquivo `.xlsx`; com análise inclui `Nome`, `Endereço`, `Avaliação Google`, `Diretor` e `Telefone`; sem análise inclui `Nome`, `Categoria`, `Endereço`, `Cidade`, `Telefone`, `Site` e `Avaliação Google`.
-* **Uso no Frontend:** Acionado pelas opções de exportação na tela da campanha. O download é iniciado pelo navegador e pode continuar enquanto o usuário navega por outras telas.
+  * Corpo: Arquivo `.xlsx` com `Nome`, `Categoria`, `Endereço`, `Cidade`, `Telefone`, `Site` e `Avaliação Google`.
+* **Uso no Frontend:** Acionado pelo botão de exportação na tela da campanha. O download é iniciado pelo navegador.
 
 ---
 

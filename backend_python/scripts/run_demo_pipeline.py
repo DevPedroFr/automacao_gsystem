@@ -20,7 +20,7 @@ from app.integrations.google_places import GooglePlacesIntegration
 from app.integrations.pagespeed import PageSpeedIntegration
 from app.integrations.domain_checker import DomainSecurityIntegration
 from app.integrations.instagram import InstagramIntegration
-from app.integrations.claude_ai import ClaudeAIIntegration
+from app.integrations.gemini_ai import GeminiAIIntegration
 from app.integrations.stitch import GoogleStitchIntegration
 
 from app.services.triage_service import TriageService
@@ -155,19 +155,18 @@ async def run_end_to_end_demo():
     )
 
     # -------------------------------------------------------------------------
-    # ETAPA 3 & 4: DIAGNÓSTICO E PROMPT STITCH VIA CLAUDE AI
+    # ETAPA 3 & 4: DIAGNÓSTICO E PROMPT STITCH VIA GEMINI
     # -------------------------------------------------------------------------
-    print(f"\n🧠 [ETAPAS 3 e 4] Diagnóstico & Geração de Prompt via Anthropic Claude AI (Haiku 4.5)")
+    print(f"\n🧠 [ETAPAS 3 e 4] Diagnóstico & Geração de Prompt via Gemini AI")
     t0 = time.time()
 
-    claude_client = ClaudeAIIntegration()
-    if claude_client.client:
-        api_status_log["Claude AI (Haiku 4.5)"] = "LIVE (Ao Vivo)"
-        estimated_cost_usd += 0.0015  # ~1.5 cents per MTok output
+    gemini_client = GeminiAIIntegration()
+    if gemini_client.api_key:
+        api_status_log["Gemini AI"] = "LIVE (Ao Vivo)"
     else:
-        api_status_log["Claude AI (Haiku 4.5)"] = "MOCK (Motor Heurístico Local Gratuito)"
+        api_status_log["Gemini AI"] = "FALLBACK (Motor Heurístico Local)"
 
-    diagnosis_service = DiagnosisService(llm=claude_client)
+    diagnosis_service = DiagnosisService(llm=gemini_client)
     diagnosis_res, stitch_prompt_res = await diagnosis_service.run_diagnosis_and_prompt(triage_report)
 
     t1 = time.time()
@@ -239,7 +238,7 @@ async def run_end_to_end_demo():
     print(f"   • Google Places (New): R$ 0,00 (Gratuito até 10.000 buscas/mês no limite de $200)")
     print(f"   • PageSpeed Insights: R$ 0,00 (100% Gratuito até 25.000 req/dia)")
     print(f"   • Verificação SSL/DNS/Socket: R$ 0,00 (100% Gratuito - Python nativo)")
-    print(f"   • Claude AI (Haiku 4.5): ~R$ 0,008 por lead processado")
+    print("   • Gemini AI: custo conforme modelo e uso configurados")
     print(f"   • Google Stitch API: R$ 0,00 (Fase Beta Gratuita)")
     print(f"   💰 CUSTO TOTAL APROXIMADO POR LEAD: R$ {estimated_cost_brl:.4f} (Aproximadamente R$ 0,01 / lead)")
 

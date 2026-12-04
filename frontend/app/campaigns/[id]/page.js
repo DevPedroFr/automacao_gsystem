@@ -8,7 +8,6 @@ import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import LeadTable from '@/components/leads/LeadTable';
 import LeadExportMenu from '@/components/leads/LeadExportMenu';
-import CompanyResearchDetails from '@/components/leads/CompanyResearchDetails';
 import { STATUS_CONFIG } from '@/lib/constants';
 import { CircleStop, Play, RotateCw, ChevronLeft } from 'lucide-react';
 
@@ -23,18 +22,6 @@ export default function CampaignDetailPage() {
   const [cancelling, setCancelling] = useState(false);
   const [activating, setActivating] = useState(false);
   const [addingLeadId, setAddingLeadId] = useState(null);
-  const [selectedLeadIds, setSelectedLeadIds] = useState([]);
-  const [isCollecting, setIsCollecting] = useState(false);
-  const [collectionProgress, setCollectionProgress] = useState(null);
-  const [collectionError, setCollectionError] = useState(null);
-  const [researchResults, setResearchResults] = useState({});
-
-  useEffect(() => {
-    setSelectedLeadIds([]);
-    setCollectionProgress(null);
-    setCollectionError(null);
-    setResearchResults({});
-  }, [campaignId]);
 
   const loadCampaign = useCallback(async () => {
     try {
@@ -115,62 +102,8 @@ export default function CampaignDetailPage() {
     }
   };
 
-  const handleGetLeadData = (leadId) => {
+  const handleViewLead = (leadId) => {
     router.push(`/leads/${leadId}`);
-  };
-
-  const handleToggleLead = (leadId) => {
-    setSelectedLeadIds((current) =>
-      current.includes(leadId)
-        ? current.filter((id) => id !== leadId)
-        : [...current, leadId]
-    );
-  };
-
-  const handleToggleAllLeads = () => {
-    const allSelected = leads.length > 0 && leads.every((lead) => selectedLeadIds.includes(lead.id));
-    setSelectedLeadIds(allSelected ? [] : leads.map((lead) => lead.id));
-  };
-
-  const handleCollectSelected = async () => {
-    const selectedLeads = leads.filter((lead) => selectedLeadIds.includes(lead.id));
-    if (!selectedLeads.length || isCollecting) return;
-
-    setCollectionError(null);
-    setIsCollecting(true);
-    try {
-      for (let index = 0; index < selectedLeads.length; index += 1) {
-        const lead = selectedLeads[index];
-        setCollectionProgress({
-          current: index + 1,
-          total: selectedLeads.length,
-          leadName: lead.name,
-        });
-
-        try {
-          const result = await fetchApi(`/leads/${lead.id}/research`, { method: 'POST' });
-          setResearchResults((current) => ({
-            ...current,
-            [lead.id]: { data: result?.data || result },
-          }));
-        } catch (err) {
-          console.error(`Erro ao obter dados do lead ${lead.id}:`, err);
-          setResearchResults((current) => ({
-            ...current,
-            [lead.id]: { error: err.message || 'Não foi possível obter os dados.' },
-          }));
-          setCollectionError({
-            leadName: lead.name,
-            message: err.message || 'Não foi possível obter os dados.',
-            remaining: selectedLeads.length - index - 1,
-          });
-          break;
-        }
-      }
-    } finally {
-      setIsCollecting(false);
-      setCollectionProgress(null);
-    }
   };
 
   const handleAddLeadToCrm = async (leadId) => {
@@ -199,7 +132,6 @@ export default function CampaignDetailPage() {
   }
 
   const statusConf = STATUS_CONFIG[campaign?.status] || {};
-  const researchedLeads = leads.filter((lead) => researchResults[lead.id]);
   const getStatusVariant = (status) => {
     const map = { processing: 'info', completed: 'success', failed: 'danger', cancelled: 'warning' };
     return map[status] || 'default';
@@ -297,44 +229,11 @@ export default function CampaignDetailPage() {
       <Card padding="p-0">
         <LeadTable
           leads={leads}
-          onGetData={handleGetLeadData}
+          onViewLead={handleViewLead}
           onAddToCrm={handleAddLeadToCrm}
           addingLeadId={addingLeadId}
-          selectedLeadIds={selectedLeadIds}
-          onToggleLead={handleToggleLead}
-          onToggleAll={handleToggleAllLeads}
-          onCollectSelected={handleCollectSelected}
-          isCollecting={isCollecting}
-          collectionProgress={collectionProgress}
-          collectionError={collectionError}
         />
       </Card>
-
-      {researchedLeads.length > 0 && (
-        <Card>
-          <div className="space-y-5">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-100">Dados coletados</h2>
-              <p className="mt-1 text-xs text-gray-400">
-                Resultados e fontes públicas para os leads selecionados.
-              </p>
-            </div>
-            {researchedLeads.map((lead) => {
-              const research = researchResults[lead.id];
-              return (
-                <section key={lead.id} className="space-y-4 border-t border-gray-700/50 pt-4 first:border-0 first:pt-0">
-                  <h3 className="font-semibold text-gray-100">{lead.name}</h3>
-                  {research.error ? (
-                    <p className="text-sm text-rose-400">{research.error}</p>
-                  ) : (
-                    <CompanyResearchDetails research={research.data} leadPhone={lead.phone} />
-                  )}
-                </section>
-              );
-            })}
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

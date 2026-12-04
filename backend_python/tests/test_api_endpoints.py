@@ -4,6 +4,7 @@ Script de teste integrado de todas as rotas da API FastAPI para garantir paridad
 import sys
 import os
 import uuid
+import io
 
 # Garante UTF-8 no terminal Windows
 if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
@@ -16,17 +17,17 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from app.api.main import app
-from app.core.auth import create_access_token
-from app.core.config import settings
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.db.database import init_db, SessionLocal
 from app.db.models import Campaign, Lead, Diagnostic, Setting
 
-settings.AUTH_SECRET = "api-endpoint-test-secret"
-client = TestClient(
-    app,
-    headers={"Authorization": f"Bearer {create_access_token('api-test', 'diretoria')}"},
+app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
+    username="api-test",
+    access_level="diretoria",
 )
+client = TestClient(app)
 
 def run_tests():
     print("=" * 70)
@@ -162,12 +163,13 @@ def run_tests():
     assert res.json()["data"]["name"] == "Clínica Sorriso Curitiba"
     print(f"✅ 9. GET /api/leads/{lead1_id} -> OK")
 
-    # 10. Exportação CSV de leads
+    # 10. Exportação Excel de leads sem análise externa
     res = client.get(f"/api/campaigns/{test_camp_id}/leads/export")
     assert res.status_code == 200
-    assert "text/csv" in res.headers.get("content-type", "")
-    assert "Clínica Sorriso Curitiba" in res.text
-    print(f"✅ 10. GET /api/campaigns/{test_camp_id}/leads/export -> OK (CSV gerado com sucesso)")
+    assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in res.headers.get("content-type", "")
+    worksheet = load_workbook(io.BytesIO(res.content)).active
+    assert worksheet["A2"].value == "Clínica Sorriso Curitiba"
+    print(f"✅ 10. GET /api/campaigns/{test_camp_id}/leads/export -> OK (Excel gerado com sucesso)")
 
     # 11. Gerar diagnóstico para lead
     res = client.post(f"/api/leads/{lead2_id}/diagnostic")

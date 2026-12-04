@@ -2,109 +2,27 @@
 Router /api/campaigns/:campaignId/leads e /api/leads — Gerenciamento de leads.
 Porta fiel das rotas do backend Node.js (routes/leads.js) com exportação CSV.
 """
-import asyncio
 import io
 import json
 import logging
 import math
-import re
-from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from app.core.access import get_accessible_campaign, get_accessible_lead
 from app.core.auth import AuthenticatedUser, allowed_tenants, get_current_user
-from app.core.config import settings
 from app.db.database import get_db
 from app.db.models import Campaign, CrmRecord, Lead, Diagnostic
-from app.integrations.company_research import CompanyResearchError, CompanyResearchIntegration
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Leads"])
-COMPANY_RESEARCH_CACHE_TTL = timedelta(hours=24)
-COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS = 2
-
-
-def _spreadsheet_director(research: dict) -> str:
-    spreadsheet_value = research.get("diretor_planilha")
-    if isinstance(spreadsheet_value, str) and spreadsheet_value.strip() not in {"", "—"}:
-        return spreadsheet_value.strip()
-
-    director = research.get("diretor")
-    if not isinstance(director, str) or not director.strip():
-        return spreadsheet_value.strip() if isinstance(spreadsheet_value, str) else "—"
-
-    role = research.get("cargo")
-    value = f"{director.strip()} ({role.strip()})" if isinstance(role, str) and role.strip() else director.strip()
-    if research.get("confianca_nome") in {"media", "baixa"}:
-        value += " — confirmar"
-    return value
-
-
-def _spreadsheet_phones(lead: Lead, research: dict) -> str:
-    spreadsheet_value = research.get("telefone_planilha")
-    phones: list[str] = []
-
-    def add_phone(value: str, label: Optional[str] = None) -> None:
-        normalized = re.sub(r"\D", "", value)
-        if not normalized or any(re.sub(r"\D", "", phone) == normalized for phone in phones):
-            return
-        phones.append(f"{value} ({label})" if label else value)
-
-    if isinstance(spreadsheet_value, str) and spreadsheet_value.strip() not in {"", "—"}:
-        if not spreadsheet_value.strip().startswith("— (e-mail"):
-            for phone in spreadsheet_value.split(" / "):
-                if phone.strip():
-                    add_phone(phone.strip())
-
-    direct_phone = research.get("telefone_diretor") or {}
-    if isinstance(direct_phone, dict) and direct_phone.get("numero"):
-        add_phone(str(direct_phone["numero"]))
-
-    other_phones = research.get("outros_telefones") or []
-    if isinstance(other_phones, list):
-        for phone in other_phones:
-            if not isinstance(phone, dict) or not phone.get("numero"):
-                continue
-            phone_type = phone.get("tipo")
-            add_phone(str(phone["numero"]), str(phone_type) if phone_type else None)
-
-    if lead.phone:
-        add_phone(f"{lead.phone} [Google Maps]")
-
-    if phones:
-        return " / ".join(phones[:4])
-    if isinstance(spreadsheet_value, str) and spreadsheet_value.strip():
-        return spreadsheet_value.strip()
-    return "—"
-
-
-def _is_incomplete_company_research(data: dict) -> bool:
-    expected_fields = {
-        "empresa", "cnpj", "diretor", "cargo", "telefone_diretor", "confianca",
-        "email_diretor", "outros_telefones", "etapas_feitas",
-    }
-    if not isinstance(data, dict) or not expected_fields.issubset(data):
-        return True
-
-    direct_phone = data.get("telefone_diretor")
-    steps = data.get("etapas_feitas")
-    return (
-        not isinstance(direct_phone, dict)
-        or not {"numero", "evidencia", "fonte"}.issubset(direct_phone)
-        or data.get("confianca") not in {"alta", "media", "baixa"}
-        or not isinstance(data.get("outros_telefones"), list)
-        or not isinstance(steps, list)
-    )
 
 
 ALLOWED_SORT_FIELDS = {
@@ -395,66 +313,13 @@ def get_lead(
     return {"data": data}
 
 
-@router.post("/api/leads/{lead_id}/research", summary="Busca dados públicos de uma empresa com Claude")
-async def research_lead(
-    lead_id: str,
-    db: Session = Depends(get_db),
-    user: AuthenticatedUser = Depends(get_current_user),
-):
-    """Pesquisa informações empresariais públicas e retorna dados com fontes."""
-    lead = get_accessible_lead(db, lead_id, user)
-
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    if lead.company_research_data and lead.company_research_updated_at:
-        cache_age = now - lead.company_research_updated_at
-        if cache_age < COMPANY_RESEARCH_CACHE_TTL:
-            try:
-                cached_data = json.loads(lead.company_research_data)
-            except json.JSONDecodeError as err:
-                logger.error("Cache de pesquisa inválido para o lead %s", lead.id)
-                raise HTTPException(
-                    status_code=500,
-                    detail={"error": "invalid_cache", "message": "Os dados de pesquisa armazenados estão inválidos."},
-                ) from err
-            if not _is_incomplete_company_research(cached_data):
-                return cached_data
-            logger.info("Cache de pesquisa incompleto; processando a nova solicitação explícita do lead %s", lead.id)
-
-    if not settings.ANTHROPIC_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail={"error": "configuration_error", "message": "ANTHROPIC_API_KEY não está configurada."},
-        )
-
-    try:
-        result = await run_in_threadpool(
-            CompanyResearchIntegration(settings.ANTHROPIC_API_KEY).search_company,
-            lead.name,
-            lead.address or lead.city or "",
-        )
-    except CompanyResearchError as err:
-        logger.error("Pesquisa Claude falhou para o lead %s: %s", lead.id, err)
-        raise HTTPException(
-            status_code=err.status_code,
-            detail={"error": "research_failed", "message": str(err)},
-        ) from err
-
-    lead.company_research_data = json.dumps(result, ensure_ascii=False)
-    lead.company_research_updated_at = now
-    db.commit()
-
-    return result
-
-
-
 @router.get("/api/campaigns/{campaign_id}/leads/export", summary="Exporta leads em Excel")
-async def export_leads_excel(
+def export_leads_excel(
     campaign_id: str,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(get_current_user),
-    include_analysis: bool = True,
 ):
-    """Gera uma planilha Excel com dados básicos e, opcionalmente, análise da IA."""
+    """Gera uma planilha Excel com os dados básicos dos leads da campanha."""
     get_accessible_campaign(db, campaign_id, user)
 
     leads = (
@@ -467,30 +332,18 @@ async def export_leads_excel(
         .all()
     )
 
-    research_results = []
-    if include_analysis:
-        for index, lead in enumerate(leads):
-            if index:
-                await asyncio.sleep(COMPANY_RESEARCH_REQUEST_INTERVAL_SECONDS)
-            try:
-                research_results.append((await research_lead(lead.id, db, user), None))
-            except HTTPException as err:
-                detail = err.detail
-                message = detail.get("message") if isinstance(detail, dict) else str(detail)
-                logger.warning("Pesquisa falhou durante a exportação do lead %s: %s", lead.id, message)
-                research_results.append((None, message))
-    else:
-        research_results = [(None, None)] * len(leads)
-
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = "Leads"
-    headers = (
-        ["Nome", "Endereço", "Avaliação Google", "Diretor", "Telefone"]
-        if include_analysis
-        else ["Nome", "Categoria", "Endereço", "Cidade", "Telefone", "Site", "Avaliação Google"]
-    )
-    worksheet.append(headers)
+    worksheet.append([
+        "Nome",
+        "Categoria",
+        "Endereço",
+        "Cidade",
+        "Telefone",
+        "Site",
+        "Avaliação Google",
+    ])
 
     header_fill = PatternFill(fill_type="solid", fgColor="16324F")
     header_font = Font(bold=True, color="FFFFFF", size=12)
@@ -508,51 +361,18 @@ async def export_leads_excel(
         cell.border = cell_border
     worksheet.row_dimensions[1].height = 30
 
-    for lead, (research, research_error) in zip(leads, research_results):
-        research = research or {}
-        if include_analysis:
-            worksheet.append([
-                lead.name or "",
-                lead.address or "",
-                lead.google_rating if lead.google_rating is not None else "",
-                _spreadsheet_director(research),
-                _spreadsheet_phones(lead, research),
-            ])
-            director_cell = worksheet.cell(row=worksheet.max_row, column=4)
-            completed_steps = set(research.get("etapas_feitas") or [])
-            required_steps = {"A1"}
-            if research.get("cnpj"):
-                required_steps.add("B1")
-            missing_steps = required_steps - completed_steps
-            comments = []
-            observation = research.get("observacao")
-            if isinstance(observation, str) and observation.strip():
-                comments.append(observation.strip())
-            if research_error:
-                comments.append(f"Falha na pesquisa: {research_error}")
-            elif missing_steps:
-                comments.append(
-                    "Pesquisa parcial: etapas não confirmadas "
-                    + ", ".join(sorted(missing_steps))
-                )
-            if comments:
-                director_cell.comment = Comment("\n".join(comments), "Sistema")
-        else:
-            worksheet.append([
-                lead.name or "",
-                lead.category or "",
-                lead.address or "",
-                lead.city or "",
-                lead.phone or "",
-                lead.website or "",
-                lead.google_rating if lead.google_rating is not None else "",
-            ])
+    for lead in leads:
+        worksheet.append([
+            lead.name or "",
+            lead.category or "",
+            lead.address or "",
+            lead.city or "",
+            lead.phone or "",
+            lead.website or "",
+            lead.google_rating if lead.google_rating is not None else "",
+        ])
 
-    column_widths = (
-        {"A": 38, "B": 52, "C": 18, "D": 46, "E": 44}
-        if include_analysis
-        else {"A": 38, "B": 28, "C": 52, "D": 24, "E": 24, "F": 45, "G": 18}
-    )
+    column_widths = {"A": 38, "B": 28, "C": 52, "D": 24, "E": 24, "F": 45, "G": 18}
     for column, width in column_widths.items():
         worksheet.column_dimensions[column].width = width
 
@@ -561,7 +381,7 @@ async def export_leads_excel(
             cell.border = cell_border
             cell.font = Font(name="Calibri", size=11)
             cell.alignment = Alignment(
-                horizontal="center" if cell.column == (3 if include_analysis else 7) else "left",
+                horizontal="center" if cell.column == 7 else "left",
                 vertical="center",
                 wrap_text=True,
             )
@@ -575,7 +395,7 @@ async def export_leads_excel(
             ))
         row_height = min(max(max(row_lines, default=1), 1) * 20, 409)
         worksheet.row_dimensions[row[0].row].height = row_height
-        row[2 if include_analysis else 6].number_format = "0.0"
+        row[6].number_format = "0.0"
 
     worksheet.freeze_panes = "A2"
     worksheet.auto_filter.ref = worksheet.dimensions

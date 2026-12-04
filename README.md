@@ -7,7 +7,7 @@ Projeto de prospecção e diagnóstico digital com frontend em Next.js e backend
 - Frontend: Next.js + React + Tailwind
 - Backend principal: FastAPI + SQLAlchemy + SQLite em desenvolvimento
 - Backend legado: Node.js/Express mantido apenas como referência histórica
-- APIs externas: Google Places, PageSpeed, Meta Graph/Instagram, Claude/Gemini, Google Stitch
+- APIs externas: Google Places, PageSpeed, Meta Graph/Instagram, Gemini, Google Stitch
 - Banco local em desenvolvimento: SQLite
 - Produção/integração futura: Redis/Celery e PostgreSQL
 
@@ -74,8 +74,6 @@ META_GRAPH_ACCESS_TOKEN=
 META_INSTAGRAM_ACCOUNT_ID=
 RAPIDAPI_KEY=
 RAPIDAPI_HOST=instagram-data-api.p.rapidapi.com
-ANTHROPIC_API_KEY=
-CLAUDE_MODEL=claude-3-5-haiku-20241022
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-1.5-flash
 GOOGLE_STITCH_API_KEY=
@@ -84,9 +82,7 @@ GOOGLE_STITCH_BASE_URL=https://stitch.googleapis.com/v1
 
 As contas existentes deverão trocar a senha no primeiro acesso após a atualização (use a senha atual para entrar; a nova deve ter no mínimo 12 caracteres). Para criar o usuário `superadmin`, adicione `SUPERADMIN_INITIAL_PASSWORD` ao `backend_python/.env` com uma senha temporária de pelo menos 12 caracteres e reinicie o backend. A conta é criada uma única vez e também será obrigada a trocar a senha; remova a variável do `.env` depois. O superadmin consulta contas e redefine senhas temporárias, mas não consegue visualizar senhas atuais.
 
-`ANTHROPIC_API_KEY` também habilita a pesquisa comercial, executada após solicitação explícita e com cache de 24 horas. Cada chamada pesquisa uma empresa usando sempre `claude-haiku-5-5`, esforço alto e até 16.000 tokens de saída. O roteiro prioriza o telefone direto do dono/diretor e permite até 10 buscas web e 3 aberturas de página (até 15.000 tokens por página). A resposta inclui empresa, CNPJ, diretor/cargo, telefone direto com evidência e fonte, confiança, e-mail, outros telefones e etapas executadas.
-
-Web Search e Web Fetch precisam estar habilitados para a organização em [Claude Console > Settings > Capabilities](https://platform.claude.com/settings/capabilities); não é necessário configurar um agente separado. Se alguma estiver desabilitada, a Anthropic retorna HTTP 400 e o backend exibe a mensagem detalhada do provedor.
+Os diagnósticos usam Gemini quando `GEMINI_API_KEY` está configurada e recorrem ao processamento local quando ela não está disponível.
 
 Inicie o backend:
 
@@ -263,7 +259,7 @@ python scripts/test_google_places.py
 
 1. Configurar Redis/Celery para filas reais
 2. Conectar banco PostgreSQL em produção
-3. Preencher chaves do Google Places, PageSpeed e Claude
+3. Preencher chaves do Google Places, PageSpeed e Gemini (opcional)
 4. Publicar frontend + backend em VPS ou plataforma cloud
 
 ---

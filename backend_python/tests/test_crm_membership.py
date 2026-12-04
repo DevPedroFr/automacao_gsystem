@@ -113,8 +113,8 @@ class CrmMembershipTests(unittest.TestCase):
             campaign_columns = {column["name"] for column in inspect(engine).get_columns("campaigns")}
             self.assertIn("tenant_id", lead_columns)
             self.assertIn("in_crm", lead_columns)
-            self.assertIn("company_research_data", lead_columns)
-            self.assertIn("company_research_updated_at", lead_columns)
+            self.assertNotIn("company_research_data", lead_columns)
+            self.assertNotIn("company_research_updated_at", lead_columns)
             self.assertIn("tenant_id", campaign_columns)
             with engine.connect() as connection:
                 self.assertEqual(
