@@ -1,4 +1,6 @@
 ﻿fastapi>=0.110.0
+# FastAPI telemetry currently calls OpenTelemetry get_logger with positional arguments.
+opentelemetry-api<1.46.0
 uvicorn[standard]>=0.28.0
 pydantic>=2.6.0
 pydantic-settings>=2.2.0

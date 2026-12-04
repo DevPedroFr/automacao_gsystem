@@ -1,20 +1,19 @@
 """
-Router /api/leads/:leadId/diagnostic — Geração e consulta de diagnósticos via Gemini AI.
+Router /api/leads/:leadId/diagnostic — Geração e consulta de diagnósticos via Claude AI.
 Porta fiel das rotas do backend Node.js (routes/diagnostics.js).
 """
 import uuid
 import logging
 from datetime import datetime
-from typing import Optional, Dict, Any, List
+from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.models import Lead, Diagnostic
+from app.db.models import Diagnostic
 from app.integrations.gemini_ai import GeminiAIIntegration
-from app.models.triage import FullTriageReport
 from app.models.lead import LeadResult
 
 logger = logging.getLogger(__name__)
@@ -705,7 +704,7 @@ TOTAL DE FOTOS NA PASTA 'imagens/': {img_count}
 COMO UTILIZAR ESTE PACOTE FORA DA AUTOMAÇÃO (Stitch / Lovable / Cursor / v0):
 --------------------------------------------------------------------------------
 1. Abra o arquivo 'prompt_para_desenvolvimento.txt' contido neste ZIP e copie todo o seu conteúdo.
-2. Acesse a plataforma de desenvolvimento desejada (Google Stitch, Lovable, Cursor, Bolt, ChatGPT, Gemini, etc).
+2. Acesse a plataforma de desenvolvimento desejada (Google Stitch, Lovable, Cursor, Bolt, ChatGPT, Claude, etc).
 3. Cole o prompt e ANEXE as imagens da pasta 'imagens/' diretamente na mensagem/prompt.
 4. A IA utilizará as fotos reais da empresa (fachada, ambientes, equipamentos) na construção da Landing Page, garantindo máxima autoridade e conversão.
 

@@ -3,7 +3,6 @@ Router /api/campaigns/:campaignId/leads e /api/leads — Gerenciamento de leads.
 Porta fiel das rotas do backend Node.js (routes/leads.js) com exportação CSV.
 """
 import io
-import json
 import logging
 import math
 from typing import Optional
@@ -19,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.access import get_accessible_campaign, get_accessible_lead
 from app.core.auth import AuthenticatedUser, allowed_tenants, get_current_user
 from app.db.database import get_db
-from app.db.models import Campaign, CrmRecord, Lead, Diagnostic
+from app.db.models import CrmRecord, Lead, Diagnostic
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Leads"])
