@@ -4,16 +4,18 @@ import hmac
 import json
 import os
 import secrets
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
+from app.db.database import SessionLocal
+from app.db.models import AuthStoreMigration, AuthUser
 
 ACCESS_LEVELS = {"spy_car", "g_system", "diretoria", "superadmin"}
 TENANT_ACCESS_LEVELS = {"spy_car", "g_system"}
@@ -22,6 +24,7 @@ DEFAULT_USERS_FILE = Path(__file__).resolve().parents[2] / "users.json"
 USERS_FILE = Path(
     os.getenv("USERS_FILE_PATH") or DEFAULT_USERS_FILE
 ).expanduser()
+_USERS_FILE_MIGRATION_KEY = "users-json-to-database-v1"
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -78,17 +81,31 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def load_users() -> list[dict]:
+    session = SessionLocal()
     try:
-        users = json.loads(USERS_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError as err:
-        raise UserStoreError(
-            f"Arquivo de usuários não encontrado: {USERS_FILE}. Crie-o como uma lista JSON."
-        ) from err
-    except (OSError, json.JSONDecodeError) as err:
-        raise UserStoreError("Não foi possível ler o arquivo de usuários JSON.") from err
+        _migrate_users_file_once(session)
+        users = [
+            {
+                "username": user.username,
+                "password_hash": user.password_hash,
+                "access_level": user.access_level,
+                "must_change_password": user.must_change_password,
+                "auth_version": user.auth_version,
+            }
+            for user in session.query(AuthUser).all()
+        ]
+    except UserStoreError:
+        raise
+    except SQLAlchemyError as err:
+        raise UserStoreError("Não foi possível ler as contas de usuário no banco de dados.") from err
+    finally:
+        session.close()
+    return _validate_users(users)
 
+
+def _validate_users(users: Any) -> list[dict]:
     if not isinstance(users, list):
-        raise UserStoreError("O arquivo de usuários deve conter uma lista JSON.")
+        raise UserStoreError("As contas de usuário devem estar em uma lista.")
 
     seen_usernames = set()
     for user in users:
@@ -120,29 +137,64 @@ def load_users() -> list[dict]:
     return users
 
 
-def save_users(users: list[dict]) -> None:
-    temporary_path = None
+def _migrate_users_file_once(session) -> None:
+    if session.get(AuthStoreMigration, _USERS_FILE_MIGRATION_KEY):
+        return
+
     try:
-        USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=USERS_FILE.parent,
-            prefix=f"{USERS_FILE.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary_file:
-            temporary_path = Path(temporary_file.name)
-            json.dump(users, temporary_file, ensure_ascii=False, indent=2)
-            temporary_file.write("\n")
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        temporary_path.replace(USERS_FILE)
-    except OSError as err:
-        raise UserStoreError("Não foi possível salvar o arquivo de usuários.") from err
+        if session.query(AuthUser).count() == 0:
+            users = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+            users = _validate_users(users)
+            session.add_all([
+                AuthUser(
+                    username_key=user["username"].strip().casefold(),
+                    username=user["username"].strip(),
+                    password_hash=user["password_hash"],
+                    access_level=user["access_level"],
+                    must_change_password=user.get("must_change_password", True),
+                    auth_version=user.get("auth_version", 0),
+                )
+                for user in users
+            ])
+        session.add(AuthStoreMigration(key=_USERS_FILE_MIGRATION_KEY))
+        session.commit()
+    except FileNotFoundError as err:
+        session.rollback()
+        raise UserStoreError(
+            f"Arquivo inicial de usuários não encontrado: {USERS_FILE}."
+        ) from err
+    except (OSError, json.JSONDecodeError) as err:
+        session.rollback()
+        raise UserStoreError("Não foi possível importar o arquivo inicial de usuários.") from err
+    except (SQLAlchemyError, UserStoreError):
+        session.rollback()
+        raise
+
+
+def save_users(users: list[dict]) -> None:
+    validated_users = _validate_users(users)
+    session = SessionLocal()
+    try:
+        session.query(AuthUser).delete()
+        session.add_all([
+            AuthUser(
+                username_key=user["username"].strip().casefold(),
+                username=user["username"].strip(),
+                password_hash=user["password_hash"],
+                access_level=user["access_level"],
+                must_change_password=user.get("must_change_password", True),
+                auth_version=user.get("auth_version", 0),
+            )
+            for user in validated_users
+        ])
+        if not session.get(AuthStoreMigration, _USERS_FILE_MIGRATION_KEY):
+            session.add(AuthStoreMigration(key=_USERS_FILE_MIGRATION_KEY))
+        session.commit()
+    except SQLAlchemyError as err:
+        session.rollback()
+        raise UserStoreError("Não foi possível salvar as contas de usuário no banco de dados.") from err
     finally:
-        if temporary_path is not None and temporary_path.exists():
-            temporary_path.unlink()
+        session.close()
 
 
 def ensure_superadmin(initial_password: Optional[str] = None) -> bool:

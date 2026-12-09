@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from app.api.auth import (
     ChangePasswordRequest,
@@ -29,9 +31,22 @@ from app.core.auth import (
     verify_password,
 )
 from app.core.config import settings
+from app.db.database import Base
 
 
 class AuthTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        database_path = Path(self.temp_dir.name) / "auth.sqlite"
+        self.engine = create_engine(f"sqlite:///{database_path}")
+        Base.metadata.create_all(self.engine)
+        self.addCleanup(self.engine.dispose)
+        session_factory = sessionmaker(bind=self.engine)
+        session_local_patcher = patch("app.core.auth.SessionLocal", session_factory)
+        session_local_patcher.start()
+        self.addCleanup(session_local_patcher.stop)
+
     def test_password_hash_and_login_issue_access_level_token(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             users_file = Path(temp_dir) / "users.json"
@@ -163,6 +178,59 @@ class AuthTests(unittest.TestCase):
                 persisted_user = load_users()[0]
 
         self.assertEqual(persisted_user, user)
+
+    def test_password_change_survives_database_recreation_and_ignores_stale_json(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            users_file = Path(temp_dir) / "users.json"
+            users_file.write_text(json.dumps([{
+                "username": "spy-user",
+                "password_hash": hash_password("old-password-from-image"),
+                "access_level": "spy_car",
+                "must_change_password": False,
+                "auth_version": 0,
+            }]), encoding="utf-8")
+            database_path = Path(temp_dir) / "persistent-auth.sqlite"
+            engine = create_engine(f"sqlite:///{database_path}")
+            Base.metadata.create_all(engine)
+
+            with (
+                patch("app.core.auth.USERS_FILE", users_file),
+                patch("app.core.auth.SessionLocal", sessionmaker(bind=engine)),
+                patch.object(settings, "AUTH_SECRET", "test-signing-secret"),
+            ):
+                initial_login = login(
+                    LoginRequest(username="spy-user", password="old-password-from-image")
+                )
+                changed = change_password(
+                    ChangePasswordRequest(
+                        current_password="old-password-from-image",
+                        new_password="new-password-that-persists",
+                    ),
+                    decode_access_token(initial_login["access_token"]),
+                )
+            engine.dispose()
+
+            rebuilt_engine = create_engine(f"sqlite:///{database_path}")
+            Base.metadata.create_all(rebuilt_engine)
+            try:
+                with (
+                    patch("app.core.auth.USERS_FILE", users_file),
+                    patch("app.core.auth.SessionLocal", sessionmaker(bind=rebuilt_engine)),
+                    patch.object(settings, "AUTH_SECRET", "test-signing-secret"),
+                ):
+                    new_login = login(
+                        LoginRequest(username="spy-user", password="new-password-that-persists")
+                    )
+                    with self.assertRaises(HTTPException) as error:
+                        login(
+                            LoginRequest(username="spy-user", password="old-password-from-image")
+                        )
+            finally:
+                rebuilt_engine.dispose()
+
+        self.assertIn("Senha alterada", changed["data"]["message"])
+        self.assertTrue(new_login["access_token"])
+        self.assertEqual(error.exception.status_code, 401)
 
     def test_superadmin_can_list_and_reset_without_exposing_password_hashes(self):
         with tempfile.TemporaryDirectory() as temp_dir:

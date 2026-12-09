@@ -74,10 +74,10 @@ META_INSTAGRAM_ACCOUNT_ID=17841437938461200
 5. **Domínio e Porta:**
    - Na aba **Domains**, configure o subdomínio da sua API (ex: `api.seudominio.com.br`).
    - **Container Port:** `8000`.
-6. Configure um volume **persistente** para o serviço `backend`, montado em `/data`. Antes do primeiro deploy com o volume, copie o arquivo de usuários atual para `/data/users.json` nesse volume.
+6. Confirme que `DATABASE_URL` aponta para o PostgreSQL persistente do Easypanel. Na primeira inicialização após esta atualização, as contas do arquivo `USERS_FILE_PATH` são importadas uma única vez para a tabela `auth_users`; depois disso, trocas e redefinições de senha ficam no PostgreSQL e não dependem de volume de arquivos do container.
 7. Clique em **Deploy**.
 
-> **Importante:** o volume em `/data` precisa sobreviver à recriação do container. Sem ele, alterações de senha podem ser perdidas e a senha inicial da imagem pode voltar a ser exigida.
+> **Importante:** preserve o banco PostgreSQL e não use o SQLite local como banco de produção. Se uma senha já foi perdida antes desta migração por estar somente no filesystem efêmero do container, ela não pode ser recuperada do hash; redefina-a após a migração pelo superadmin.
 
 > ✨ **Criação Automática de Tabelas:**  
 > Ao iniciar, o backend executa o `init_db()` do SQLAlchemy e cria todas as tabelas (`campaigns`, `leads`, `diagnostics`, `api_call_logs`, `settings`) **automaticamente no PostgreSQL**, sem você precisar rodar nenhum script SQL manual!

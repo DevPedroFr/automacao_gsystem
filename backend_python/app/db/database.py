@@ -63,6 +63,7 @@ def _apply_migrations(target_engine):
     migrations = [
         ("campaigns", "tenant_id", "VARCHAR(32) NOT NULL DEFAULT 'g_system'"),
         ("leads", "tenant_id", "VARCHAR(32) NOT NULL DEFAULT 'g_system'"),
+        ("leads", "place_id", "VARCHAR(255)"),
         ("leads", "instagram_candidates", "TEXT"),
         ("leads", "in_crm", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ("leads", "commercial_status", "VARCHAR(50) DEFAULT 'new'"),

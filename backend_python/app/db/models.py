@@ -42,6 +42,7 @@ class Lead(Base):
 
     # Dados do negócio
     name = Column(String, nullable=False)
+    place_id = Column(String, nullable=True)
     category = Column(String, nullable=True)
     phone = Column(String, nullable=True)
     website = Column(String, nullable=True)
@@ -160,6 +161,24 @@ class GooglePlacesApiUsage(Base):
 
     month = Column(String(7), primary_key=True)
     request_count = Column(Integer, nullable=False, default=0)
+
+
+class AuthUser(Base):
+    __tablename__ = "auth_users"
+
+    username_key = Column(String, primary_key=True)
+    username = Column(String(128), nullable=False)
+    password_hash = Column(Text, nullable=False)
+    access_level = Column(String(32), nullable=False)
+    must_change_password = Column(Boolean, nullable=False, default=True, server_default="true")
+    auth_version = Column(Integer, nullable=False, default=0, server_default="0")
+
+
+class AuthStoreMigration(Base):
+    __tablename__ = "auth_store_migrations"
+
+    key = Column(String(128), primary_key=True)
+    completed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class Setting(Base):

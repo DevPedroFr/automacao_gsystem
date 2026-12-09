@@ -1,8 +1,8 @@
 # Usuários e níveis de acesso
 
-## Arquivo de usuários
+## Contas e persistência de senhas
 
-O arquivo ativo é definido por `USERS_FILE_PATH`. No Docker, o caminho padrão é `/data/users.json`; em execução local, o backend usa `backend_python/users.json`. Ele é lido sempre que alguém faz login. O formato é uma lista:
+As contas são armazenadas na tabela `auth_users` do banco configurado em `DATABASE_URL`. As senhas são guardadas somente como hashes scrypt. O arquivo definido por `USERS_FILE_PATH` (no Docker, `/data/users.json`) é importado uma única vez durante a primeira inicialização como fonte de contas legadas:
 
 ```json
 [
@@ -22,13 +22,13 @@ Valores permitidos para `access_level`:
 | `g_system` | Campanhas e CRM da G-System |
 | `diretoria` | Acesso completo às campanhas e ao CRM das duas empresas |
 
-As senhas não devem ser gravadas em texto puro. No diretório `backend_python`, execute `python scripts/generate_password_hash.py`, informe e confirme a senha, e copie o valor impresso para `password_hash`. Adicione ou remova usuários editando o arquivo configurado; não é necessário reiniciar o backend para que alterações sejam usadas no próximo login.
+Para provisionar contas antes da primeira inicialização, gere hashes com `python scripts/generate_password_hash.py` no diretório `backend_python`. Depois da importação inicial, o banco é a fonte oficial: alterações manuais no arquivo JSON não modificam as contas.
 
-`backend_python/users.example.json` é somente um modelo. O arquivo ativo começa vazio; cadastre pelo menos um usuário antes de entrar no sistema.
+`backend_python/users.example.json` é somente um modelo.
 
 ### Persistência em produção
 
-O filesystem do container pode ser recriado durante um deploy. Em produção, monte um volume persistente do serviço do backend em `/data`; o Dockerfile já define `USERS_FILE_PATH=/data/users.json` e inicializa esse arquivo uma única vez a partir da cópia da imagem. Ao ativar o volume pela primeira vez, copie para ele o arquivo de usuários atual antes do deploy, para preservar as senhas existentes. Sem um volume persistente, uma recriação do container pode restaurar a senha inicial da imagem e exigir a troca novamente.
+O banco configurado em `DATABASE_URL` precisa ser persistente (PostgreSQL gerenciado em produção). Após a importação inicial, redefinições e trocas de senha são gravadas nesse banco e sobrevivem à recriação do container; `/data/users.json` deixa de ser usado para autenticação. Um SQLite armazenado apenas dentro do container não oferece essa garantia.
 
 Após alterar uma senha temporária, a sessão é atualizada automaticamente; não é necessário sair e entrar de novo.
 

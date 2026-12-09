@@ -91,7 +91,7 @@ class CrmMembershipTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 400)
         self.assertEqual(self.session.query(CrmRecord).count(), 0)
 
-    def test_migration_adds_crm_flag_to_existing_database(self):
+    def test_migration_adds_lead_columns_to_existing_database(self):
         engine = create_engine("sqlite:///:memory:")
         try:
             with engine.begin() as connection:
@@ -113,6 +113,7 @@ class CrmMembershipTests(unittest.TestCase):
             campaign_columns = {column["name"] for column in inspect(engine).get_columns("campaigns")}
             self.assertIn("tenant_id", lead_columns)
             self.assertIn("in_crm", lead_columns)
+            self.assertIn("place_id", lead_columns)
             self.assertNotIn("company_research_data", lead_columns)
             self.assertNotIn("company_research_updated_at", lead_columns)
             self.assertIn("tenant_id", campaign_columns)
