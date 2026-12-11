@@ -20,25 +20,37 @@ def _get_sqlite_engine():
     )
 
 
-# Lê DATABASE_URL das configurações
-db_url = os.getenv("DATABASE_URL", "").strip()
+def _normalize_database_url(url: str) -> str:
+    url = url.strip()
+    if url.startswith("postgres://"):
+        return url.replace("postgres://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgresql://"):
+        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    if url.startswith("postgresql+psycopg://"):
+        return url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    return url
 
-if db_url.startswith("postgres://"):
-    db_url = db_url.replace("postgres://", "postgresql://", 1)
 
-# Só tenta conectar ao PostgreSQL se houver uma URL válida e não for placeholder genérico
-if db_url.startswith("postgresql://") and "user:password" not in db_url:
-    try:
-        engine = create_engine(
-            db_url,
-            pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=20,
-            echo=False,
-        )
-    except Exception as e:
-        logger.warning(f"⚠️ Não foi possível configurar PostgreSQL ({e}). Usando SQLite local.")
-        engine = _get_sqlite_engine()
+db_url = _normalize_database_url(os.getenv("DATABASE_URL", ""))
+
+# DATABASE_URL definida precisa ser usada; falhar é mais seguro do que gravar dados
+# em um SQLite efêmero sem avisar.
+if db_url.startswith("postgresql+psycopg2://") and "user:password" not in db_url:
+    engine = create_engine(
+        db_url,
+        pool_pre_ping=True,
+        pool_size=10,
+        max_overflow=20,
+        echo=False,
+    )
+elif db_url.startswith("sqlite:///"):
+    engine = create_engine(
+        db_url,
+        connect_args={"check_same_thread": False},
+        echo=False,
+    )
+elif db_url:
+    raise ValueError("DATABASE_URL está configurada com formato inválido ou valor de exemplo.")
 else:
     engine = _get_sqlite_engine()
 
@@ -137,19 +149,10 @@ def _apply_migrations(target_engine):
 
 
 def init_db():
-    """Cria todas as tabelas no banco com fallback automático caso o Postgres remoto/local falhe."""
-    global engine, SessionLocal
+    """Cria as tabelas no banco configurado sem trocar silenciosamente para SQLite."""
     from app.db import models  # noqa: F401 — importar para registrar os modelos
 
-    try:
-        Base.metadata.create_all(bind=engine)
-        _apply_migrations(engine)
-    except Exception as err:
-        logger.warning(f"⚠️ Falha ao conectar ao banco principal ({err}). Alternando automaticamente para SQLite local...")
-        engine = _get_sqlite_engine()
-        SessionLocal.configure(bind=engine)
-        Base.metadata.create_all(bind=engine)
-        _apply_migrations(engine)
-        logger.info("✅ Banco SQLite local inicializado com sucesso.")
+    Base.metadata.create_all(bind=engine)
+    _apply_migrations(engine)
 
 

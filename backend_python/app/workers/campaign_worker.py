@@ -59,11 +59,23 @@ async def process_campaign(campaign_id: str, niche: str, location: str, db: Sess
             if same_location_campaign_ids
             else []
         )
-        known_place_ids = {
+        candidate_place_ids = {
             place_id
-            for lead in existing_leads
-            if (place_id := _stable_place_id(lead.place_id))
+            for place_lead in leads_found
+            if (place_id := _stable_place_id(getattr(place_lead, "place_id", None)))
         }
+        known_place_ids = set()
+        if candidate_place_ids:
+            known_place_ids = {
+                place_id
+                for (stored_place_id,) in db.query(Lead.place_id)
+                .filter(
+                    Lead.tenant_id == campaign.tenant_id,
+                    Lead.place_id.in_(candidate_place_ids),
+                )
+                .all()
+                if (place_id := _stable_place_id(stored_place_id))
+            }
         known_leads_by_name = {}
         for lead in existing_leads:
             normalized_name = _normalize_text(lead.name)

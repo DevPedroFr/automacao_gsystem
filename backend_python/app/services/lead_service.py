@@ -22,4 +22,5 @@ class LeadService:
 
     async def find_leads(self, keyword: str, location: str, max_results: int = 30) -> List[LeadResult]:
         params = LeadSearchParams(keyword=keyword, location=location, max_results=max_results)
-        return await self.provider.search_leads(params)
+        results = await self.provider.search_leads(params)
+        return results[:params.max_results]

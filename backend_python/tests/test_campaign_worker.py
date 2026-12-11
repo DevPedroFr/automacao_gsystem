@@ -164,6 +164,60 @@ class CampaignWorkerTests(unittest.TestCase):
         self.assertEqual([lead.name for lead in new_campaign_leads], ["Nova Clínica"])
         self.assertEqual(new_campaign_leads[0].place_id, "ChIJ-new")
 
+    def test_new_campaign_skips_place_id_collected_at_another_location(self):
+        self.session.add_all([
+            Campaign(
+                id="old-campaign",
+                niche="dentistas",
+                location="Campinas, SP",
+                tenant_id="g_system",
+                status="completed",
+            ),
+            Campaign(
+                id="new-campaign",
+                niche="dentistas",
+                location="São Paulo, SP",
+                tenant_id="g_system",
+                status="processing",
+            ),
+            Lead(
+                id="old-lead",
+                campaign_id="old-campaign",
+                tenant_id="g_system",
+                place_id="ChIJ-already-collected",
+                name="Empresa antiga",
+                address="Rua Central, Campinas, SP",
+            ),
+        ])
+        self.session.commit()
+
+        class FakeLeadService:
+            async def find_leads(self, keyword, location):
+                return [
+                    SimpleNamespace(
+                        place_id="ChIJ-already-collected",
+                        name="Empresa com nome atualizado",
+                        formatted_address="Av. Paulista, São Paulo, SP",
+                        rating=4.5,
+                        user_rating_count=12,
+                    )
+                ]
+
+        with patch("app.workers.campaign_worker.LeadService", return_value=FakeLeadService()):
+            asyncio.run(process_campaign(
+                "new-campaign",
+                "dentistas",
+                "São Paulo, SP",
+                self.session,
+            ))
+
+        self.assertEqual(
+            self.session.query(Lead)
+            .filter(Lead.campaign_id == "new-campaign")
+            .count(),
+            0,
+        )
+
     def test_campaign_lead_response_includes_public_phone(self):
         lead = SimpleNamespace(
             id="lead-id",

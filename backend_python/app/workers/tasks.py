@@ -20,7 +20,7 @@ def scheduled_lead_search(keyword: str, location: str):
         asyncio.set_event_loop(loop)
 
     async def run_pipeline():
-        leads = await lead_service.find_leads(keyword, location, max_results=10)
+        leads = await lead_service.find_leads(keyword, location, max_results=30)
         reports = []
         for lead in leads:
             triage = await triage_service.execute_triage(lead)

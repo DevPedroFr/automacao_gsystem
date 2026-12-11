@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 from app.integrations.google_places import GooglePlacesIntegration
 from app.models.lead import LeadResult, LeadSearchParams
+from app.services.lead_service import LeadService
 
 
 class GooglePlacesFallbackTests(unittest.TestCase):
@@ -15,6 +16,23 @@ class GooglePlacesFallbackTests(unittest.TestCase):
     def test_search_limit_cannot_exceed_30(self):
         with self.assertRaises(ValueError):
             LeadSearchParams(keyword="rastreador", location="São Paulo", max_results=31)
+
+    def test_lead_service_caps_provider_results_at_requested_limit(self):
+        class FakeProvider:
+            async def search_leads(self, params):
+                return [
+                    LeadResult(place_id=f"place-{index}", name=f"Empresa {index}")
+                    for index in range(40)
+                ]
+
+        results = asyncio.run(
+            LeadService(provider=FakeProvider()).find_leads(
+                keyword="rastreador",
+                location="São Paulo",
+            )
+        )
+
+        self.assertEqual(len(results), 30)
 
     def test_search_leads_paginates_google_results_up_to_30(self):
         integration = GooglePlacesIntegration(api_key="fake-key")

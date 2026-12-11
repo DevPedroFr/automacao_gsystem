@@ -12,4 +12,9 @@ if [ ! -f "$users_file" ]; then
   fi
 fi
 
+migration_source="${SQLITE_MIGRATION_SOURCE:-}"
+if [ -n "$migration_source" ]; then
+  python /app/scripts/migrate_sqlite_to_postgres.py --source "$migration_source"
+fi
+
 exec "$@"

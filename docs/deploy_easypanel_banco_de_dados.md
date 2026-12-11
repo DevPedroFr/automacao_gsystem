@@ -11,9 +11,7 @@ O banco recomendado e padrão para o projeto é o **PostgreSQL**:
 - **Nativo no Easypanel:** Provisionamento com 1 clique, com backups e isolamento por container Docker.
 - **Transacional e Robusto:** Suporta concorrência real para processamento de múltiplos leads e campanhas simultâneas.
 
-> 💡 **Nota de Compatibilidade:** O código do backend já foi preparado para detectar automaticamente:
-> - Se `DATABASE_URL` for informada no `.env` (PostgreSQL), ele conecta ao banco do Easypanel.
-> - Se não houver `DATABASE_URL` (desenvolvimento local sem Docker), ele usa o `database.sqlite` como fallback automático.
+> 💡 **Nota de Compatibilidade:** Se `DATABASE_URL` for informada, o backend usa esse banco. Se a conexão ou inicialização falhar, o serviço não inicia em vez de trocar silenciosamente para um SQLite efêmero. Sem `DATABASE_URL`, o desenvolvimento local usa `database.sqlite`.
 
 ---
 
@@ -79,6 +77,15 @@ META_INSTAGRAM_ACCOUNT_ID=17841437938461200
 
 > **Importante:** preserve o banco PostgreSQL e não use o SQLite local como banco de produção. Se uma senha já foi perdida antes desta migração por estar somente no filesystem efêmero do container, ela não pode ser recuperada do hash; redefina-a após a migração pelo superadmin.
 
+### Migração dos dados que ficaram no SQLite do container
+
+Se a aplicação já operou usando o SQLite local e os dados precisam ser preservados:
+1. Faça uma cópia consistente do arquivo SQLite para o volume persistente antes de substituir o container.
+2. Confirme que o PostgreSQL de destino está vazio e que o arquivo de backup está acessível no volume `/data`.
+3. Configure temporariamente `SQLITE_MIGRATION_SOURCE=/data/database.sqlite.pre-postgres` no serviço backend e faça o deploy com esta versão do código.
+4. O entrypoint migra as tabelas antes de iniciar o FastAPI. A migração é idempotente para o mesmo arquivo e aborta se encontrar dados existentes no destino ou tabelas de origem sem modelo correspondente.
+5. Mantenha o backup até conferir os dados e o login no PostgreSQL. Não remova nem substitua o volume `/data` durante a migração.
+
 > ✨ **Criação Automática de Tabelas:**  
 > Ao iniciar, o backend executa o `init_db()` do SQLAlchemy e cria todas as tabelas (`campaigns`, `leads`, `diagnostics`, `api_call_logs`, `settings`) **automaticamente no PostgreSQL**, sem você precisar rodar nenhum script SQL manual!
 
@@ -106,7 +113,7 @@ NEXT_PUBLIC_API_URL=https://api.seudominio.com.br/api
 
 ## 3. Checklist Pré-Lançamento
 
-- [x] O código do backend suporta `DATABASE_URL` dinâmica com fallback para SQLite.
+- [x] O backend usa o PostgreSQL configurado e só usa SQLite local quando `DATABASE_URL` não foi definida.
 - [x] Driver `psycopg2-binary` incluído no `requirements.txt`.
 - [x] `Dockerfile` do backend configurado e exposto na porta `8000`.
 - [x] Criação automática de tabelas (`init_db`) no evento de startup do FastAPI.
