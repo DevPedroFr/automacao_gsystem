@@ -14,6 +14,7 @@ fi
 
 migration_source="${SQLITE_MIGRATION_SOURCE:-}"
 if [ -n "$migration_source" ]; then
+  export PYTHONPATH="/app${PYTHONPATH:+:$PYTHONPATH}"
   python /app/scripts/migrate_sqlite_to_postgres.py --source "$migration_source"
 fi
 
