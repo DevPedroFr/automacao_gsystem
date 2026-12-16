@@ -78,7 +78,11 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-1.5-flash
 GOOGLE_STITCH_API_KEY=
 GOOGLE_STITCH_BASE_URL=https://stitch.googleapis.com/v1
+# Busca de diretor (opcional; sem ela o resto do painel funciona normalmente)
+ANTHROPIC_API_KEY=
 ```
+
+Detalhes da busca de diretor em [docs/BUSCA_DE_DIRETOR.md](docs/BUSCA_DE_DIRETOR.md).
 
 As contas existentes deverão trocar a senha no primeiro acesso após a atualização (use a senha atual para entrar; a nova deve ter no mínimo 12 caracteres). Para criar o usuário `superadmin`, adicione `SUPERADMIN_INITIAL_PASSWORD` ao `backend_python/.env` com uma senha temporária de pelo menos 12 caracteres e reinicie o backend. A conta é criada uma única vez e também será obrigada a trocar a senha; remova a variável do `.env` depois. O superadmin consulta contas e redefine senhas temporárias, mas não consegue visualizar senhas atuais.
 

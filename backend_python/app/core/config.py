@@ -39,6 +39,13 @@ try:
         GOOGLE_STITCH_API_KEY: Optional[str] = None
         GOOGLE_STITCH_BASE_URL: str = "https://stitch.googleapis.com/v1"
 
+        # Busca de diretor (Claude API)
+        ANTHROPIC_API_KEY: Optional[str] = None
+        ANTHROPIC_MODEL: str = "claude-haiku-5-5"
+        ANTHROPIC_API_VERSION: str = "2023-06-01"
+        DIRECTOR_SEARCH_CONCURRENCY: int = 3
+        DIRECTOR_SEARCH_MAX_LEADS: int = 300
+
         model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     settings = Settings()
@@ -74,5 +81,11 @@ except ImportError:
 
         GOOGLE_STITCH_API_KEY: Optional[str] = os.getenv("GOOGLE_STITCH_API_KEY")
         GOOGLE_STITCH_BASE_URL: str = os.getenv("GOOGLE_STITCH_BASE_URL", "https://stitch.googleapis.com/v1")
+
+        ANTHROPIC_API_KEY: Optional[str] = os.getenv("ANTHROPIC_API_KEY")
+        ANTHROPIC_MODEL: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
+        ANTHROPIC_API_VERSION: str = os.getenv("ANTHROPIC_API_VERSION", "2023-06-01")
+        DIRECTOR_SEARCH_CONCURRENCY: int = int(os.getenv("DIRECTOR_SEARCH_CONCURRENCY", "3"))
+        DIRECTOR_SEARCH_MAX_LEADS: int = int(os.getenv("DIRECTOR_SEARCH_MAX_LEADS", "300"))
 
     settings = SettingsFallback()

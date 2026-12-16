@@ -24,6 +24,7 @@ from app.api.auth import router as auth_router
 from app.core.access import require_directoria
 from app.api.settings import router as settings_router
 from app.api.diagnostics import router as diagnostics_router
+from app.api.director_search import router as director_search_router
 from app.core.auth import UserStoreError, ensure_superadmin
 
 # ── App ───────────────────────────────────────────────────────────────────────
@@ -60,6 +61,14 @@ def on_startup():
     except UserStoreError:
         logging.exception("Não foi possível provisionar a conta superadmin.")
         raise
+    try:
+        from app.services.director_search.service import mark_interrupted_jobs
+        interrupted = mark_interrupted_jobs()
+        if interrupted:
+            logging.warning("Busca de diretor: %s busca(s) interrompida(s) pelo reinício.", interrupted)
+    except Exception:
+        # Nunca impedir a API de subir por causa da busca de diretor.
+        logging.exception("Busca de diretor: não foi possível marcar buscas interrompidas.")
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(legacy_router)
@@ -69,6 +78,7 @@ app.include_router(leads_router)
 app.include_router(dashboard_router)
 app.include_router(settings_router)
 app.include_router(diagnostics_router)
+app.include_router(director_search_router)
 
 # ── Health check ──────────────────────────────────────────────────────────────
 @app.get("/", tags=["Health"])

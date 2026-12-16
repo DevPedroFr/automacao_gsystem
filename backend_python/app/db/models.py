@@ -186,3 +186,33 @@ class Setting(Base):
 
     key = Column(String, primary_key=True)
     value = Column(Text, nullable=True)
+
+
+class DirectorSearchJob(Base):
+    """Busca de dono/diretor e telefone de uma lista de leads via Claude API."""
+    __tablename__ = "director_search_jobs"
+
+    id = Column(String, primary_key=True, default=_uuid)
+    source_type = Column(String(20), nullable=False, default="upload")  # upload | campaign
+    source_name = Column(String, nullable=False)
+    campaign_id = Column(String, nullable=True)
+    status = Column(String(20), nullable=False, default="queued")
+    # queued | processing | completed | cancelled | interrupted | failed
+    model = Column(String(64), nullable=True)
+    max_searches = Column(Integer, nullable=False, default=15)
+    total = Column(Integer, nullable=False, default=0)
+    processed = Column(Integer, nullable=False, default=0)
+    with_name = Column(Integer, nullable=False, default=0)
+    failed = Column(Integer, nullable=False, default=0)
+    repeated = Column(Integer, nullable=False, default=0)
+    web_searches = Column(Integer, nullable=False, default=0)
+    input_tokens = Column(Integer, nullable=False, default=0)
+    output_tokens = Column(Integer, nullable=False, default=0)
+    cost_usd = Column(Float, nullable=False, default=0.0)
+    leads_json = Column(Text, nullable=False, default="[]")
+    results_json = Column(Text, nullable=False, default="{}")
+    error_message = Column(Text, nullable=True)
+    tenant_id = Column(String(32), nullable=False, default="g_system", server_default="g_system", index=True)
+    created_by = Column(String(128), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Settings2,
   Target,
+  UserSearch,
   Zap,
 } from 'lucide-react';
 
@@ -18,6 +19,7 @@ const navItems = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/crm', label: 'CRM', icon: BriefcaseBusiness },
   { href: '/campaigns', label: 'Campanhas', icon: Target },
+  { href: '/busca-diretor', label: 'Busca de diretor', icon: UserSearch },
   { href: '/settings', label: 'Configurações', icon: Settings2 },
   { href: '/admin/users', label: 'Usuários', icon: ShieldCheck },
 ];
